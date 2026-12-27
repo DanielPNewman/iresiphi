@@ -18,3 +18,13 @@ import iresiphi
 print('Installed module:', iresiphi.__file__)
 assert iresiphi.__version__ == '0.1.0'
 PY
+/tmp/clean-venv/bin/python - <<'PY'
+from importlib.metadata import distribution
+from pathlib import Path
+
+dist = distribution("iresiphi")
+notices = [p for p in dist.files if p.name == "THIRD_PARTY_NOTICES.md"]
+assert len(notices) == 1
+assert dist.locate_file(notices[0]).read_bytes() == Path("/expected-notices").read_bytes()
+print("Installed notices match the release inventory")
+PY

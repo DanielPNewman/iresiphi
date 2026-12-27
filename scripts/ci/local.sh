@@ -70,8 +70,7 @@ job_rust() {
   IRESIPHI_COLUMNS=split cargo test --locked --all-targets
   # --all-targets leaves out the examples in doc comments.
   cargo test --locked --doc
-  python3 scripts/third_party_notices.py --output "$cache/THIRD_PARTY_NOTICES.md"
-  diff -u THIRD_PARTY_NOTICES.md "$cache/THIRD_PARTY_NOTICES.md"
+  python3 scripts/third_party_notices.py --check
   bash scripts/ci/workload.sh
   bash scripts/ci/customer-month-workload.sh
 }
@@ -84,6 +83,7 @@ job_wheels() {
   for abi in cp312-cp312 cp313-cp313; do
     docker run --rm --network none \
       -v "$worktree/ci-artifacts/dist:/dist:ro" \
+      -v "$worktree/THIRD_PARTY_NOTICES.md:/expected-notices:ro" \
       -v "$worktree/tests:/tests:ro" -v "$worktree/scripts:/scripts:ro" \
       -v "$worktree/examples:/examples:ro" -v "$worktree/docs:/docs:ro" \
       -v "$worktree/README.md:/README.md:ro" -v "$worktree/python/README.md:/python/README.md:ro" \

@@ -334,3 +334,7 @@ are in [the comparison](measurements/tools.md).
 
 `scripts/ci/advisories.py` checks locked packages against crates.io and RustSec.
 Its failure cases are in `scripts/ci/test_advisories.py`.
+
+`scripts/third_party_notices.py` collects the texts from the release dependency
+graph and the Rust toolchain. `third_party/sources.json` pins the native and
+supplemental sources. Run the generator again after a dependency update.

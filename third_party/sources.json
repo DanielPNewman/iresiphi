@@ -1,0 +1,37 @@
+{
+  "alloc-stdlib": {
+    "version": "0.2.4",
+    "checksum": "0e76a019e91224d279006ff972f1e984179a6e9feb050adba6ce8274aef23195",
+    "source": "https://github.com/dropbox/rust-alloc-no-stdlib/blob/ae42d22078b98549e987d2f03d12df7b984fde47/LICENSE"
+  },
+  "aws-lc-sys": {
+    "version": "0.48.0",
+    "checksum": "82ec955e13eec806cd038e664fd67b891ed5df90d973b525ce6b61464f0e2563",
+    "source": "aws-lc/LICENSE"
+  },
+  "flatbuffers": {
+    "version": "25.12.19",
+    "checksum": "35f6839d7b3b98adde531effaf34f0c2badc6f4735d26fe74709d8e513a96ef3",
+    "source": "https://github.com/google/flatbuffers/blob/7e163021e59cca4f8e1e35a7c828b5c6b7915953/LICENSE"
+  },
+  "libmimalloc-sys": {
+    "version": "0.1.49",
+    "checksum": "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9",
+    "source": "c_src/mimalloc/v2/LICENSE"
+  },
+  "libsqlite3-sys": {
+    "version": "0.40.0",
+    "checksum": "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215",
+    "source": "sqlite3/sqlite3.c"
+  },
+  "ring": {
+    "version": "0.17.14",
+    "checksum": "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7",
+    "source": "third_party/fiat/LICENSE"
+  },
+  "zstd-sys": {
+    "version": "2.1.2+zstd.1.5.7",
+    "checksum": "481ada9c543b2323cbb7bbdbb5249177fbf0188ed959ed2c15e4b22421c84ed3",
+    "source": "zstd/LICENSE"
+  }
+}
