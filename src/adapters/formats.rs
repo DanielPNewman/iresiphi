@@ -500,6 +500,9 @@ struct Said<'t> {
 
 impl Said<'_> {
     fn date(&self) -> Option<chrono::NaiveDate> {
+        if !(1..=9999).contains(&self.year) {
+            return None;
+        }
         chrono::NaiveDate::from_ymd_opt(self.year as i32, self.month, self.day)
     }
 }

@@ -1500,6 +1500,56 @@ fn columnar_files_keep_exact_values_and_match_csv() {
 }
 
 #[test]
+fn columnar_dates_end_where_the_calendar_of_other_files_does() {
+    use arrow_array::{ArrayRef, Date32Array, RecordBatch, StringArray};
+    use arrow_ipc::writer::StreamWriter;
+    use parquet::arrow::ArrowWriter;
+    use std::sync::Arc;
+    let native = |days: i32| Arc::new(Date32Array::from(vec![days])) as ArrayRef;
+    let text = |day: &str| Arc::new(StringArray::from(vec![day.to_owned()])) as ArrayRef;
+    let cases = [
+        (native(-719_162), Some("0001-01-01")),
+        (native(-719_163), None),
+        (native(2_932_896), Some("9999-12-31")),
+        (native(2_932_897), None),
+        (text("0001-01-01"), Some("0001-01-01")),
+        (text("0000-12-31"), None),
+        (text("9999-12-31"), Some("9999-12-31")),
+        (text("10000-01-01"), None),
+    ];
+    let day = json!({"path": "day", "data_type": {"kind": "date"}});
+    for (column, expected) in cases {
+        let id = Arc::new(StringArray::from(vec!["a"])) as ArrayRef;
+        let batch = RecordBatch::try_from_iter([("id", id), ("day", column)]).unwrap();
+        let mut parquet = Vec::new();
+        let mut writer = ArrowWriter::try_new(&mut parquet, batch.schema(), None).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        let mut arrow = Vec::new();
+        let mut writer = StreamWriter::try_new(&mut arrow, &batch.schema()).unwrap();
+        writer.write(&batch).unwrap();
+        writer.finish().unwrap();
+        for (adapter, bytes) in [("parquet", &parquet), ("arrow", &arrow)] {
+            let one = One::new(
+                adapter,
+                bytes,
+                None,
+                json!({"id": string("id"), "day": day}),
+            );
+            match expected {
+                Some(value) => {
+                    let value = Value::Date {
+                        value: value.into(),
+                    };
+                    assert_eq!(one.read().unwrap()[0].fields.get("day"), Some(&value));
+                }
+                None => assert_eq!(one.code(), "INVALID_VALUE", "{adapter} {batch:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn arrow_reads_negative_decimal_scale_and_checks_ipc_lengths() {
     use arrow_array::{Decimal128Array, RecordBatch, StringArray};
     use arrow_ipc::writer::StreamWriter;
