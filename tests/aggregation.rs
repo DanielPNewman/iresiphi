@@ -2196,8 +2196,10 @@ fn bands_that_are_read_as_details_too_still_warn_that_they_are_shared() {
     });
     let relationships = looked_up.doc["relationships"].as_array_mut().unwrap();
     relationships.push(lookup);
-    assert_eq!(shared_detail_warnings(&looked_up.succeeded()), 0);
     let rate = json!({"op": "field", "source": "bands", "field": "rate", "path": ["band"]});
+    // Neither it nor a feature that reads it counts while no output needs them.
+    looked_up.doc["features"] = json!([{"id": "unused", "expr": rate}]);
+    assert_eq!(shared_detail_warnings(&looked_up.succeeded()), 0);
     looked_up.doc["outputs"]
         .as_array_mut()
         .unwrap()
@@ -2205,6 +2207,20 @@ fn bands_that_are_read_as_details_too_still_warn_that_they_are_shared() {
             "id": "looked_up", "anchor": "lines",
             "columns": [named("id", field("lines", "id")), named("rate", rate)]
         }));
+    assert_eq!(shared_detail_warnings(&looked_up.succeeded()), 1);
+
+    // So does one that leads to a population of the bands.
+    looked_up.doc["required_capabilities"] = json!(["population"]);
+    looked_up.doc["populations"] = json!([{"id": "monthly_bands", "recipients": "bands",
+        "period": {"field": "valid", "calendar": "month", "values": ["2026-01"]}}]);
+    let relationships = looked_up.doc["relationships"].as_array_mut().unwrap();
+    let band = relationships.last_mut().unwrap();
+    band["to"] = json!("monthly_bands");
+    band["from_keys"] = json!(["currency", "month"]);
+    band["to_keys"] = json!(["currency", "valid"]);
+    looked_up.doc["features"] = json!([]);
+    let outputs = looked_up.doc["outputs"].as_array_mut().unwrap();
+    outputs.last_mut().unwrap()["columns"][1]["expr"]["source"] = json!("monthly_bands");
     assert_eq!(shared_detail_warnings(&looked_up.succeeded()), 1);
 }
 
