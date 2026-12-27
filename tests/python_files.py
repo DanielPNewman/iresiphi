@@ -230,6 +230,26 @@ class Files(unittest.TestCase):
         self.assertEqual(columns, ["z", "a", "tot", "number", "double", "_status", "_reason"])
         self.assertEqual(list(rsp.read_bundle(folder)["summary"][0]), columns)
 
+    def test_blank_lines_and_boolean_spelling(self):
+        class Flag(rsp.Record, identity="id"):
+            id = rsp.text()
+            active = rsp.boolean()
+
+        flags = rsp.source("flags", Flag)
+        r = rsp.recipe("flags", rsp.output("out", one_row_per=flags, columns={"active": flags.active}))
+        for end in ("", "\n"):
+            path = self.write("flags.csv", "id,active\na,true\nb,false" + end)
+            with rsp.run(r, {"flags": rsp.csv(path)}) as run:
+                self.assertEqual([row["active"] for row in run.rows("out")], [True, False])
+            for bad in ("a,True", "b,FALSE", "\na,true"):
+                self.write("flags.csv", "id,active\n" + bad + end)
+                with self.assertRaises(rsp.IresiphiError):
+                    rsp.run(r, {"flags": rsp.csv(path)})
+            line = '{"id":"1","amount":null}'
+            self.assertEqual(self.amounts(rsp.ndjson(self.write("rows", line + "\n\n" + end))), [None])
+            for bad in ("\n" + line, line + "\n\n" + line):
+                self.refused("INVALID_JSON", self.amounts, rsp.ndjson(self.write("rows", bad + end)))
+
     def test_each_file_type(self):
         self.assertEqual(self.amounts(rsp.csv(self.items)), [Decimal("1.50"), None])
         self.assertEqual(self.amounts(rsp.csv(self.write("a.txt", "id;amount\n'1';1.50\n2;-\n"),
