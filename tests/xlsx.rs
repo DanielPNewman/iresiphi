@@ -614,6 +614,8 @@ fn numeric_cells_use_shortest_roundtrip_decimal_then_declared_rounding() {
     for (stored, rounding, expected) in [
         ("2.675", "half_even", "2.68"),
         ("2.665", "half_even", "2.66"),
+        ("2.665", "half_away_from_zero", "2.67"),
+        ("2.664", "half_away_from_zero", "2.66"),
         ("2.675", "toward_zero", "2.67"),
         ("2.671", "ceiling", "2.68"),
         ("2.671", "away_from_zero", "2.68"),
@@ -626,6 +628,8 @@ fn numeric_cells_use_shortest_roundtrip_decimal_then_declared_rounding() {
         ("0.30000000000000004", "away_from_zero", "0.31"),
         ("-2.675", "half_even", "-2.68"),
         ("-2.675", "toward_zero", "-2.67"),
+        ("-2.665", "half_away_from_zero", "-2.67"),
+        ("-2.664", "half_away_from_zero", "-2.66"),
         ("-2.671", "ceiling", "-2.67"),
         ("-2.671", "away_from_zero", "-2.68"),
         ("-0.0001", "ceiling", "0.00"),
@@ -637,6 +641,7 @@ fn numeric_cells_use_shortest_roundtrip_decimal_then_declared_rounding() {
         ("-1.015", "ceiling", "-1.01"),
         ("-1.015", "away_from_zero", "-1.02"),
         ("1e-100", "half_even", "0.00"),
+        ("1e-100", "half_away_from_zero", "0.00"),
         ("1e-100", "ceiling", "0.01"),
         ("1e-100", "away_from_zero", "0.01"),
         ("-1e-100", "ceiling", "0.00"),
@@ -682,7 +687,7 @@ fn numeric_evidence_records_observed_representation_policy_and_cell() {
     assert_eq!(raw["conversion"], "shortest_roundtrip_decimal");
     assert_eq!(rows[0].reference.location, "Review!2");
     assert_eq!(rows[0].reference.fingerprint.len(), 64);
-    for mode in ["ceiling", "away_from_zero"] {
+    for mode in ["ceiling", "away_from_zero", "half_away_from_zero"] {
         let case = Case::new(&standard(&number("2.671"))).setting(
             "decimal_quantization",
             json!({"amount": {"scale": 2, "rounding": mode}}),
