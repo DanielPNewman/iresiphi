@@ -2,7 +2,7 @@
 
 Status: release candidate (`187775a`), with post-RC changes on `main` listed below. Not yet published; requalify a new candidate commit before uploading if those changes ship in 0.1.0.
 
-Iresiphi 0.1.0 is a developer preview of reusable recipes. A recipe connects datasets
+Iresiphi 0.1.0 is an alpha developer preview of reusable recipes. A recipe connects datasets
 in their native layouts and states what each record is, how records relate, which
 transformations and summaries apply, and which outputs to produce. You save it as a
 reviewable `.iresiphi` document and bind it to each new delivery of files. You don't
@@ -18,9 +18,9 @@ run each stage yourself or keep intermediate datasets.
 
 - Python authoring of recipes. Recipes save to a readable, deterministic document and
   reopen with the same hash. Recipe format `0.1`.
-- Sources: JSON (with nested arrays and header fields), NDJSON, CSV with an explicit
-  dialect, XLSX with a named sheet, and one table of a SQLite file, with source
-  placement and key transfer.
+- Sources include JSON files and in-memory JSON, NDJSON, CSV with an explicit
+  dialect, XLSX by sheet, named range or table, and one table of a SQLite file,
+  read locally without pushdown or key transfer.
 - Outputs: one row per source record or population, summaries, summaries of outputs,
   stacks of outputs from differently shaped sources, and allocation of a quantity onto
   a population.
@@ -79,9 +79,9 @@ These are implemented on `main` but not released as supported: the TypeScript/No
 binding, the Rust crate, CPython 3.14 and local `cp312-abi3` source wheels, Windows
 x86_64 / Linux ARM64 / macOS Apple Silicon source builds, Parquet and Arrow IPC files,
 PyArrow/pandas/Polars dataframes (`arrow_table`), cloud object storage (`az://`,
-`abfss://`, `s3://`, `gs://`), PostgreSQL over TCP or a Unix socket (with eligibility
-pushdown and key transfer), and Snowflake table projections. The release wheel checks
-skip tests requiring PyArrow, a live database, or a cloud store.
+`abfss://`, `s3://`, `gs://`) and PostgreSQL. The wheels include experimental PostgreSQL
+and cloud storage adapters. Release checks did not test them against live services.
+The PyPI wheels have no Snowflake connector. It requires the `snowflake` source feature.
 
 ## Known limits
 
@@ -89,8 +89,7 @@ skip tests requiring PyArrow, a live database, or a cloud store.
   lookup search runs in memory within `limits.engine_bytes` (no disk spill).
 - The Parquet decoder's own buffers aren't counted against the memory limits, and a
   stack of outputs holds its rows in memory.
-- Only local files and local SQLite are release-supported; remote stores, cloud URIs,
-  PostgreSQL, and Snowflake are experimental.
+- Remote stores and PostgreSQL are experimental. Snowflake requires a source build.
 - The limits are admission limits; they don't cap process memory.
 - Workload timings in the qualification records are single runs on one machine, not
   benchmarks.

@@ -108,7 +108,7 @@ iresiphi.snowflake(config, *, profile, database, table, schema="PUBLIC")
   )
   ```
 
-- **`snowflake(config, *, profile, database, table, schema="PUBLIC")`**: Reads one Snowflake table through a named `profile` in a Snowflake CLI TOML file (`config`). `database` and `table` are required; `schema` defaults to `"PUBLIC"`. The TOML file and any key or token file it names must be under an allowed read root. See [Snowflake sources](../../snowflake.md).
+- **`snowflake(config, *, profile, database, table, schema="PUBLIC")`**: Reads one Snowflake table through a named `profile` in a Snowflake CLI TOML file (`config`). `database` and `table` are required; `schema` defaults to `"PUBLIC"`. The TOML file and any key or token file it names must be under an allowed read root. See [Snowflake sources](../../snowflake.md). The PyPI wheels have no Snowflake connector.
 
   ```python
   txns = rsp.snowflake(
@@ -203,6 +203,8 @@ When a delivery leaves a field out on purpose, name it on the binding: `rsp.json
 `header_row` is the line of the file that holds the column names, counted from 1 as a text editor does. Nothing above it is read, so a title may hold anything. A record's evidence counts on from there: with `header_row=4`, the first record is `record:5`.
 
 `encoding` is a name from the [WHATWG list](https://encoding.spec.whatwg.org/#names-and-labels), such as `"windows-1252"`, `"iso-8859-15"`, `"shift_jis"` or `"utf-16"`. The file is refused when it holds bytes that the encoding has no character for, or starts with the byte order mark of another one. `"utf-16"` needs that mark; without it, use `"utf-16le"` or `"utf-16be"`. Many wrong encodings still give readable text with the wrong accents, so check a few names after you declare one. The text may take up to `limits.file_bytes` once it is UTF-8.
+
+CSV counts a blank line outside quotes as one empty field, also at the end of the file. Unless `leave_out` skips it, it adds a record in a file with one column and fails the width check in a wider one. The line ending of the last record adds nothing. CSV booleans are lowercase `true` or `false`. NDJSON ignores blank lines at the end and refuses them before or between records.
 
 ### Rows that are not records
 
