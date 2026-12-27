@@ -423,8 +423,8 @@ fn bundle_preserves_accepted_date_and_decimal_spellings() {
     let (_dir, destination, file) = typed_bundle();
     for (date, decimal) in [
         ("2024-02-29", "+0001.050".to_owned()),
-        ("+10000-2-9", format!("-000{}", "9".repeat(38))),
-        ("0000-02-29", format!("0.{}", "0".repeat(38))),
+        ("9999-12-31", format!("-000{}", "9".repeat(38))),
+        ("0001-01-01", format!("0.{}", "0".repeat(38))),
     ] {
         corrupt_cell(&file, "day", date);
         corrupt_cell(&file, "amount", &decimal);
@@ -438,9 +438,11 @@ fn bundle_preserves_accepted_date_and_decimal_spellings() {
             }
         );
     }
-    corrupt_cell(&file, "day", "2023-02-29");
-    let error = iresiphi::sink::read_bundle(&destination).unwrap_err();
-    assert!(error.message.contains("date"));
+    for date in ["2023-02-29", "0000-02-29", "+10000-2-9", "2024-2-9"] {
+        corrupt_cell(&file, "day", date);
+        let error = iresiphi::sink::read_bundle(&destination).unwrap_err();
+        assert!(error.message.contains("date"), "{date}");
+    }
     corrupt_cell(&file, "day", "2024-02-29");
     for decimal in [
         "1e0".to_owned(),

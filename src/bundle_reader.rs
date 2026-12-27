@@ -10,17 +10,7 @@ use smol_str::SmolStr;
 use std::{collections::BTreeMap, fs::File, path::Path};
 
 fn valid_bundle_date(text: &str) -> bool {
-    if let [y0, y1, y2, y3, b'-', m0, m1, b'-', d0, d1] = *text.as_bytes() {
-        let digits = [y0, y1, y2, y3, m0, m1, d0, d1].map(|b| b.wrapping_sub(b'0'));
-        if digits.iter().all(|&d| d <= 9) {
-            let [y0, y1, y2, y3, m0, m1, d0, d1] = digits.map(u32::from);
-            let year = y0 * 1000 + y1 * 100 + y2 * 10 + y3;
-            return chrono::NaiveDate::from_ymd_opt(year as i32, m0 * 10 + m1, d0 * 10 + d1)
-                .is_some();
-        }
-    }
-    // Chrono also accepts dates with variable-width or signed components.
-    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok()
+    crate::columns::Day::parse(text.as_bytes()).is_some()
 }
 
 type CellResult<T> = std::result::Result<T, &'static str>;

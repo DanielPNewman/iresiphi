@@ -135,6 +135,54 @@ class Files(unittest.TestCase):
         self.assertIn("/other", message)
         self.assertIn("second", message)
 
+    def test_date_range_in_sources(self):
+        class Event(rsp.Record, identity="id"):
+            id = rsp.text()
+            day = rsp.date()
+
+        events = rsp.source("events", Event, array="")
+        lines = rsp.source("events", Event)
+        for adapter in (rsp.json, rsp.ndjson, rsp.csv, rsp.sqlite, rsp.xlsx):
+            source = events if adapter == rsp.json else lines
+            r = rsp.recipe("dates", rsp.output("days", one_row_per=source, columns={"day": source.day}))
+            for text, expected in (("0001-01-01", date.min), ("9999-12-31", date.max),
+                                   ("2000-02-29", date(2000, 2, 29)), ("1900-02-29", None),
+                                   ("0000-01-01", None), ("10000-01-01", None)):
+                for custom in (False, True):
+                    day = "/".join(reversed(text.split("-"))) if custom else text
+                    options = {"date_format": "DD/MM/YYYY"} if custom else {}
+                    row = {"id": "a", "day": day}
+                    data = json.dumps([row] if adapter == rsp.json else row)
+                    if adapter == rsp.csv:
+                        data = f"id,day\na,{day}\n"
+                    if adapter is rsp.sqlite:
+                        if custom:
+                            continue  # SQLite has no date format option.
+                        database = self.root / "events.db"
+                        with contextlib.closing(sqlite3.connect(database)) as connection:
+                            connection.execute("DROP TABLE IF EXISTS events")
+                            connection.execute("CREATE TABLE events (id TEXT, day TEXT)")
+                            connection.execute("INSERT INTO events VALUES (?, ?)", ("a", day))
+                            connection.commit()
+                        files = {"events": rsp.sqlite(database, table="events")}
+                    elif adapter is rsp.xlsx:
+                        support.workbook(self.root / "events.xlsx", [("id", "day"), ("a", day)])
+                        files = {"events": rsp.xlsx(self.root / "events.xlsx", sheet="Review", **options)}
+                    else:
+                        files = {"events": adapter(self.write("events", data), **options)}
+                    if expected:
+                        with rsp.run(r, files) as result:
+                            self.assertEqual(next(result.rows("days"))["day"], expected)
+                        continue
+                    for show in (False, True):
+                        policy = rsp.policy(diagnostic_values=show)
+                        report = r.validate(files, policy, data_checks="full")
+                        errors = [c["diagnostic"]["code"] for c in report["checks"] if c["diagnostic"]]
+                        self.assertIn("INVALID_VALUE", errors)
+                        destination = self.root / "failed"
+                        self.refused("INVALID_VALUE", rsp.run, r, files, policy, destination=destination)
+                        self.assertFalse(destination.exists())
+
     def test_each_file_type(self):
         self.assertEqual(self.amounts(rsp.csv(self.items)), [Decimal("1.50"), None])
         self.assertEqual(self.amounts(rsp.csv(self.write("a.txt", "id;amount\n'1';1.50\n2;-\n"),
