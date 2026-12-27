@@ -1,33 +1,13 @@
 #!/usr/bin/env python3
-"""Write THIRD_PARTY_NOTICES.md from the locked Cargo dependency graph.
-
-Usage: python scripts/third_party_notices.py [--output THIRD_PARTY_NOTICES.md]
-
-Runs `cargo metadata --locked` for the Linux x86_64 target, for
-the Rust crate (default features), the Python wheel (`python` feature), and
-the optional Snowflake adapter, walks the resolved graph from `iresiphi` through normal and build
-dependencies (never dev-dependencies), and records each crate's declared SPDX
-license expression. NOTICE files shipped in a crate's source are copied in full,
-because Apache-2.0 section 4(d) requires redistributing them.
-
-The license fields come from each crate's own Cargo.toml. This inventory is an
-input to review, not a legal determination.
-"""
+"""Collect complete licence texts from the locked Linux release graph, offline."""
+import tomllib
 import argparse
 import json
 import subprocess
 from pathlib import Path
 
-TARGETS = ["x86_64-unknown-linux-gnu"]
-VARIANTS = {
-    "crate": [],
-    "wheel": ["--features", "python"],
-    "Snowflake": ["--features", "snowflake"],
-}
-
-
 def metadata(extra, target):
-    command = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target, *extra]
+    command = ["cargo", "metadata", "--offline", "--locked", "--format-version", "1", "--filter-platform", target, *extra]
     return json.loads(subprocess.run(command, check=True, capture_output=True, text=True).stdout)
 
 
@@ -59,81 +39,86 @@ def walk(meta):
     return kinds
 
 
+PREFIXES = ("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "UNLICENSE", "NOTICE")
+
+
+def generate(node):
+    root = Path("bindings/node") if node else Path(".")
+    features = [] if node else ["--features", "python"]
+    meta = metadata(["--manifest-path", str(root / "Cargo.toml"), *features], "x86_64-unknown-linux-gnu")
+    locked = tomllib.loads((root / "Cargo.lock").read_text())["package"]
+    checksums = {(p["name"], p["version"]): p.get("checksum") for p in locked}
+    usage = walk(meta)
+    sources = json.loads(Path("third_party/sources.json").read_text())
+    local = Path("third_party/licenses")
+    listed = {name for name, item in sources.items() if item["source"].startswith("https://")}
+    if {p.name for p in local.iterdir()} != listed:
+        raise SystemExit("missing or unexpected third-party licence")
+    texts = {}
+    missing = []
+
+    def include(label, content):
+        if not content.strip():
+            raise SystemExit(f"empty licence: {label}")
+        texts.setdefault(content, []).append(label)
+
+    lines = ["# Third-party notices", "", "Linked dependencies for Linux x86-64.", "",
+             "For MIT OR Apache-2.0 we use Apache-2.0. For other alternatives we use",
+             "the first with a complete text. All supplied texts follow.", ""]
+    for package in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
+        if usage.get(package["id"]) != "normal" or package["name"] == "iresiphi":
+            continue
+        name, version = package["name"], package["version"]
+        label = f"{name} {version}"
+        folder = Path(package["manifest_path"]).parent
+        files = {p for p in folder.iterdir() if p.is_file() and p.name.upper().startswith(PREFIXES)}
+        if package["license_file"]:
+            files.add(folder / package["license_file"])
+        lines.append(f"- {label} — {package['license'] or package['license_file']}")
+        if name in sources:
+            item = sources[name]
+            if (item["version"], item["checksum"]) != (version, checksums[name, version]):
+                raise SystemExit(f"review licence source for {label}")
+            source = item["source"]
+            lines.append(f"  Source: {source}")
+            if name == "libsqlite3-sys":
+                # SQLite's public-domain dedication is embedded in the amalgamation.
+                notice = (folder / source).read_bytes().split(b"Begin file sqliteInt.h", 1)[1]
+                notice = notice[notice.index(b"/*\n"):]
+                include(label + " SQLite", notice[:notice.index(b"*/\n")+2])
+            else:
+                files.add(local / name if name in listed else folder / source)
+        if not files:
+            missing.append(label)
+        for path in sorted(files):
+            include(f"{label} ({path.name})", path.read_bytes())
+    if missing:
+        raise SystemExit(f"missing licences: {missing}")
+    sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip())
+    include("Rust standard library (COPYRIGHT-library.html)",
+            (sysroot / "share/doc/rust/COPYRIGHT-library.html").read_bytes())
+    content = bytearray(("\n".join(lines) + "\n").encode())
+    for body, owners in texts.items():
+        content.extend(("\n## " + ", ".join(owners) + "\n\n````text\n").encode())
+        content.extend(body)
+        content.extend(b"\n````\n")
+    return bytes(content)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=Path("THIRD_PARTY_NOTICES.md"))
+    parser.add_argument("--node", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    packages, usage = {}, {}
-    for variant, extra in VARIANTS.items():
-        for target in TARGETS:
-            meta = metadata(extra, target)
-            by_id = {p["id"]: p for p in meta["packages"]}
-            for package_id, kind in walk(meta).items():
-                package = by_id[package_id]
-                key = (package["name"], package["version"])
-                packages[key] = package
-                entry = usage.setdefault(key, {"variants": set(), "kinds": set()})
-                entry["variants"].add(variant)
-                entry["kinds"].add(kind)
-    licenses = {}
-    for key, package in packages.items():
-        licenses.setdefault(package.get("license") or f"license-file: {package.get('license_file')}", []).append(key)
-    lines = [
-        "# Third-party notices",
-        "",
-        "Generated by `scripts/third_party_notices.py` from `Cargo.lock` with `cargo metadata --locked` for "
-        + " and ".join(f"`{t}`" for t in TARGETS) + ". Do not edit by hand; rerun the script after a dependency change.",
-        "",
-        "Iresiphi itself is licensed under Apache-2.0 (see `LICENSE`). The crates below are compiled into the "
-        "Rust library and the Python extension module. Each keeps its own license, and the license expression is the one "
-        "the crate declares in its `Cargo.toml`; where an expression offers a choice (`A OR B`), Iresiphi's distributions "
-        "use the crate under either option. This inventory supports review; it is not legal advice.",
-        "",
-        "`normal` crates are linked into the built library. `build` crates run only at compile time (build scripts and "
-        "procedural macros) and are not shipped in a wheel, though an sdist build downloads and runs them.",
-        "",
-        f"{len(packages)} crates in total.",
-        "",
-        "## License expressions",
-        "",
-        "| License expression | Crates |",
-        "| --- | ---: |",
-    ]
-    for expression, keys in sorted(licenses.items(), key=lambda item: (-len(item[1]), item[0])):
-        lines.append(f"| `{expression}` | {len(keys)} |")
-    lines += ["", "## Crates", "", "| Crate | Version | License | Needed as | In | Source |", "| --- | --- | --- | --- | --- | --- |"]
-    for key in sorted(packages):
-        package = packages[key]
-        entry = usage[key]
-        needed = "normal" if "normal" in entry["kinds"] else "build"
-        base = entry["variants"] & {"crate", "wheel"}
-        variants = ", ".join(variant for variant in VARIANTS if variant in entry["variants"])
-        if base == {"crate", "wheel"}:
-            variants = "both"
-        elif base:
-            variants = f"{next(iter(base))} only"
-        source = package.get("repository") or "crates.io"
-        lines.append(f"| {key[0]} | {key[1]} | `{package.get('license')}` | {needed} | {variants} | {source} |")
-    notices = []
-    for key in sorted(packages):
-        root = Path(packages[key]["manifest_path"]).parent
-        for candidate in sorted(root.iterdir()):
-            if candidate.is_file() and candidate.name.upper().startswith("NOTICE"):
-                notices.append((key, candidate))
-    lines += ["", "## NOTICE files", ""]
-    if not notices:
-        lines.append("No crate in the graph ships a NOTICE file.")
-    grouped = {}
-    for (name, version), path in notices:
-        text = path.read_text(encoding="utf-8", errors="replace").rstrip()
-        grouped.setdefault(text, []).append(f"{name} {version} ({path.name})")
-    for text, owners in grouped.items():
-        lines += [f"### {owners[0]}" + (f" and {len(owners) - 1} more" if len(owners) > 1 else ""), ""]
-        if len(owners) > 1:
-            lines += ["Identical text ships in: " + ", ".join(owners) + ".", ""]
-        lines += ["```text", text, "```", ""]
-    args.output.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    print(f"{args.output}: {len(packages)} crates, {len(licenses)} license expressions, {len(notices)} NOTICE files, {len(grouped)} distinct")
+    folder = Path("bindings/node") if args.node else Path(".")
+    output = args.output or folder / "THIRD_PARTY_NOTICES.md"
+    result = generate(args.node)
+    if args.check:
+        if output.read_bytes() != result:
+            raise SystemExit(f"{output} is out of date")
+    else:
+        output.write_bytes(result)
 
 
 if __name__ == "__main__":
