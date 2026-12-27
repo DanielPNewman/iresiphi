@@ -2088,12 +2088,13 @@ fn a_running_sum_of_integers_must_fit_at_every_row() {
     );
 }
 
-#[test]
-fn graduated_charges_allow_shared_schedules_and_quarantine_a_gap() {
+const BANDS: &str = "id,currency,lower,upper,rate\na,AUD,0,20,2\nb,AUD,20,\\N,3\nc,USD,0,\\N,1.5\n";
+
+/// A ledger that charges each line under the bands of its currency, which lines share.
+fn ledger_with_bands() -> Ledger {
     let mut f = ledger();
     let path = f._root.path().join("bands.csv");
-    let bands = "id,currency,lower,upper,rate\na,AUD,0,20,2\nb,AUD,20,\\N,3\nc,USD,0,\\N,1.5\n";
-    std::fs::write(&path, bands).unwrap();
+    std::fs::write(&path, BANDS).unwrap();
     f.bindings.insert(
         "bands".into(),
         Binding {
@@ -2119,7 +2120,21 @@ fn graduated_charges_allow_shared_schedules_and_quarantine_a_gap() {
         "name":"charge","quantity":"billed","relationship":"tier_bands","lower":"lower",
         "upper":"upper","rate":"rate","bounds":"half_open","scale":2,"rounding":"half_even"
     }]);
+    f
+}
+
+fn shared_detail_warnings(report: &RunReport) -> usize {
+    let warnings = report.diagnostics.iter();
+    warnings
+        .filter(|d| d.code == "DETAIL_MULTIPLE_PARENTS" && d.severity.as_str() == "warning")
+        .count()
+}
+
+#[test]
+fn graduated_charges_allow_shared_schedules_and_quarantine_a_gap() {
+    let f = ledger_with_bands();
     let report = f.succeeded();
+    assert_eq!(shared_detail_warnings(&report), 0);
     let rows = &report.tables["review"];
     let high = rows
         .iter()
@@ -2132,7 +2147,7 @@ fn graduated_charges_allow_shared_schedules_and_quarantine_a_gap() {
                 .as_array()
                 .is_some_and(|bands| bands.len() == 2)
     }));
-    f.write("bands", &bands.replace("b,AUD,20", "b,AUD,21"));
+    f.write("bands", &BANDS.replace("b,AUD,20", "b,AUD,21"));
     let report = f.succeeded();
     let high = report.tables["review"]
         .iter()
@@ -2140,6 +2155,37 @@ fn graduated_charges_allow_shared_schedules_and_quarantine_a_gap() {
         .unwrap();
     assert_eq!(high["charge"], Value::Null);
     assert_eq!(text(&high["_status"]), "unmatched");
+}
+
+/// Only a graduated charge reads shared bands as they are meant to be read. A total of
+/// them counts a band twice, and a row for each band has no one line it belongs to.
+#[test]
+fn bands_that_are_read_as_details_too_still_warn_that_they_are_shared() {
+    let mut total = detail("tier_bands", "sum", Some("rate"));
+    let mut totalled = ledger_with_bands();
+    totalled.add_column("rates", total.clone());
+    let report = totalled.run();
+    assert_eq!(failure(&report), "DETAIL_MULTIPLE_PARENTS");
+
+    // A total that leaves out the shared bands can be made, with a warning, wherever it is.
+    total["filter"] = json!({"op":"less","left":field("bands", "rate"),"right":dec("0")});
+    let mut filtered = ledger_with_bands();
+    filtered.add_column("rates", total.clone());
+    assert_eq!(shared_detail_warnings(&filtered.succeeded()), 1);
+    let mut in_feature = ledger_with_bands();
+    in_feature.doc["features"] = json!([{"id": "rates", "expr": total}]);
+    in_feature.add_column("rates", json!({"op": "feature", "id": "rates"}));
+    assert_eq!(shared_detail_warnings(&in_feature.succeeded()), 1);
+
+    let mut listed = ledger_with_bands();
+    listed.doc["outputs"].as_array_mut().unwrap().push(json!({
+        "id": "bands_used", "anchor": "bands", "detail": true,
+        "columns": [named("id", field("bands", "id"))]
+    }));
+    let report = listed.succeeded();
+    assert_eq!(shared_detail_warnings(&report), 1);
+    let shared = row(&report.tables["bands_used"], &[("id", "a")]);
+    assert_eq!(text(&shared["_status"]), "ambiguous");
 }
 
 #[test]

@@ -140,7 +140,32 @@ fn reads(r: &Recipe, declaration: &Declaration) -> Vec<Declaration> {
     }
 }
 
+/// Whether graduated charges, and nothing else, read the relationship `id`. Its records
+/// are then a schedule of rates, which any number of lines share.
+pub(crate) fn only_graduated(r: &Recipe, id: &str) -> bool {
+    let mut tiers = r.outputs.iter().flat_map(|out| &out.graduated);
+    if !tiers.any(|tier| tier.relationship == id) {
+        return false;
+    }
+    let outputs = r.outputs.iter().flat_map(|out| reads_beside_tiers(r, out));
+    let features = r.features.iter().flat_map(|f| expression_reads(r, &f.expr));
+    let keys = r.relationships.iter();
+    let keys = keys.flat_map(|rel| relationship_dependencies(r, rel));
+    let mut reads = outputs.chain(features).chain(keys);
+    !reads.any(|read| matches!(read, Declaration::Relationship(other) if other == id))
+}
+
 fn output_reads(r: &Recipe, out: &Output) -> Vec<Declaration> {
+    let tiers = out.graduated.iter();
+    let tiers = tiers.map(|tier| Declaration::Relationship(tier.relationship.clone()));
+    reads_beside_tiers(r, out)
+        .into_iter()
+        .chain(tiers)
+        .collect()
+}
+
+/// What `out` reads other than the schedules of its graduated charges.
+fn reads_beside_tiers(r: &Recipe, out: &Output) -> Vec<Declaration> {
     let rows = std::iter::once(&out.anchor).chain(&out.stack);
     let mut found: Vec<_> = rows.map(|id| Declaration::rows(r, id)).collect();
 
@@ -153,9 +178,8 @@ fn output_reads(r: &Recipe, out: &Output) -> Vec<Declaration> {
     let expressions = columns.chain(predicates).chain(measures).chain(shares);
     found.extend(expressions.flat_map(|e| expression_reads(r, e)));
 
-    let tiers = out.graduated.iter().map(|tier| &tier.relationship);
     let via = out.allocations.iter().map(|a| &a.via);
-    let named = tiers.chain(via).chain(&out.complete);
+    let named = via.chain(&out.complete);
     found.extend(named.map(|id| Declaration::Relationship(id.clone())));
     let quantities = out.allocations.iter().map(|a| &a.quantity.source);
     found.extend(quantities.map(|id| Declaration::rows(r, id)));
