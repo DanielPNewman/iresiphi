@@ -60,6 +60,7 @@ cd "$worktree"
 
 job_audit() {
   python3 scripts/ci/test_advisories.py
+  python3 scripts/ci/test_release.py
   python3 scripts/ci/advisories.py
 }
 
