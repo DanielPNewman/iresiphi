@@ -3,7 +3,7 @@
 # commit and keeps the evidence under ci-artifacts/local/<sha>/. See docs/ci.md.
 #
 # Usage: scripts/ci/local.sh [--ref REF] [JOB...]
-#   JOB      rust | wheels | node (default: all three, in that order)
+#   JOB      rust | wheels | node | audit (default: all four, in that order)
 #   --ref    commit or branch to test (default: HEAD)
 #
 # Needs: x86_64 Linux, rustup (the repo pins the toolchain), python3, curl,
@@ -15,12 +15,12 @@ jobs=()
 while (($#)); do
   case "$1" in
     --ref) ref="$2"; shift ;;
-    rust | wheels | node) jobs+=("$1") ;;
+    rust | wheels | node | audit) jobs+=("$1") ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
-((${#jobs[@]})) || jobs=(rust wheels node)
+((${#jobs[@]})) || jobs=(rust wheels node audit)
 
 if [[ "$(uname -m)" != x86_64 ]]; then
   echo "local CI requires x86_64; this machine is $(uname -m)" >&2
@@ -57,6 +57,11 @@ git -C "$repo" worktree remove --force "$worktree" 2>/dev/null || true
 git -C "$repo" worktree add --quiet --detach "$worktree" "$sha"
 trap cleanup EXIT
 cd "$worktree"
+
+job_audit() {
+  python3 scripts/ci/test_advisories.py
+  python3 scripts/ci/advisories.py
+}
 
 job_rust() {
   cargo fmt --all -- --check
