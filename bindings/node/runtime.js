@@ -46,9 +46,9 @@ class IresiphiError extends Error {
   }
 }
 IresiphiError.prototype.name = 'IresiphiError';
-function failure(code, message) {
+function failure(code, message, check = 'node') {
   return new IresiphiError({code, phase: 'node', message, severity: 'error', subject: null,
-    context: null, affected_outputs: [], affected_count: null, count_status: 'unknown', samples: [], samples_truncated: false, values: null, check: 'node', remediation: 'Supply an open handle and valid arguments.', loosens: null});
+    context: null, affected_outputs: [], affected_count: null, count_status: 'unknown', samples: [], samples_truncated: false, values: null, check, remediation: 'Supply an open handle and valid arguments.', loosens: null});
 }
 function document(value) {
   if (typeof value === 'string') return value;
@@ -106,38 +106,44 @@ function fromTagged(value) {
     default: throw failure('INVALID_VALUE', 'Unknown scalar kind');
   }
 }
-/** A row with the value of each column as JavaScript has it. */
+/** A materialized native result. Every getter returns a fresh JavaScript value. */
 class Run {
   #report;
   constructor(report) { this.#report = report; }
   #get() { if (!this.#report) throw failure('HANDLE_CLOSED', 'Run is closed'); return this.#report; }
-  get runId() { return this.#get().run_id; }
+  get runId() { return this.#get().runId; }
   get status() { return this.#get().status; }
-  get manifest() { return copy(this.#get().manifest); }
-  get diagnostics() { return copy(this.#get().diagnostics); }
-  get outputs() { return Object.keys(this.#get().tables); }
-  #table(name) {
-    const {tables, manifest} = this.#get();
-    if (!Object.hasOwn(tables, name)) unwrap(native.missingTable(String(name), json.stringify(manifest)));
-    return tables[name];
-  }
-  schema(name) { this.#table(name); return copy(this.#get().manifest.schema[name].columns); }
-  rowCount(name) { return BigInt(this.#table(name).length); }
-  batch(name, offset = 0, rows = 8192) {
-    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(rows) || rows < 1 || rows > 8192) throw failure('INVALID_ARGUMENT', 'Batch rows must be 1..8192; offset must be nonnegative');
-    const columns = this.schema(name);
-    return this.#table(name).slice(offset, offset + rows).map(row =>
-      Object.fromEntries(columns.map(({name}) => [name, fromTagged(row[name])])));
-  }
-  *batches(name, rows = 8192) { let offset = 0; while (true) { const batch = this.batch(name, offset, rows); if (!batch.length) return; yield batch; offset += batch.length; } }
-  *rows(name) { for (const batch of this.batches(name)) yield* batch; }
-  evidence(kind = 'primary') {
+  get manifest() { return json.parse(this.#get().metadata()); }
+  get diagnostics() { return json.parse(this.#get().diagnostics()); }
+  get outputs() { return this.#get().outputs(); }
+  schema(name) { this.rowCount(name); return json.parse(this.#get().schema(name)); }
+  rowCount(name) { return unwrap(this.#get().count(String(name))); }
+  batch(name, offset = 0, rows = this.#get().cap) {
     const report = this.#get();
-    unwrap(native.checkEvidence(String(kind), json.stringify(report.manifest)));
-    // A report leaves out allocation and duplicate evidence when there is none.
-    return copy(report[kind === 'primary' ? 'evidence' : `${kind}_evidence`] ?? []);
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(rows) || rows < 0)
+      throw failure('INVALID_ARGUMENT', 'Batch size and offset must be nonnegative safe integers');
+    if (!rows) throw failure('INVALID_ARGUMENT', 'batch rows must be positive');
+    if (rows > report.cap)
+      throw failure('RESOURCE_LIMIT', `a batch of ${rows} rows exceeds the batch row limit ${report.cap}`, 'budget');
+    const slice = unwrap(report.slice(String(name), offset, rows));
+    const columns = json.parse(report.schema(String(name)));
+    return slice.map(row => Object.fromEntries(columns.map(({name}) => [name, fromTagged(row[name])])));
   }
-  close() { this.#report = null; }
+  *batches(name, rows) {
+    for (let offset = 0; ; ) {
+      const batch = this.batch(name, offset, rows);
+      if (!batch.length) return;
+      yield batch;
+      offset += batch.length;
+    }
+  }
+  *rows(name) {
+    for (const batch of this.batches(name)) {
+      for (const row of batch) { this.#get(); yield row; }
+    }
+  }
+  evidence(kind = 'primary') { return unwrap(this.#get().evidence(String(kind))); }
+  close() { this.#report?.close(); this.#report = null; }
 }
 function load(path) { return new Recipe(fs.readFileSync(path, 'utf8')); }
 const settingNames = ['signal', 'destination', 'bundleFormat', 'policy'];
@@ -154,8 +160,8 @@ async function run(recipe, bindings, policyOrSettings, settings) {
     let output;
     try { output = await native.execute(text, b, p, destination, token, bundleFormat, contents); }
     catch (e) { throw refusal(e); }
-    const report = json.parse(output), result = new Run(report);
-    if (['failed', 'cancelled'].includes(report.status)) throw new IresiphiError(report.diagnostics.find(d => d.severity === 'error') ?? report.diagnostics[0], result);
+    const report = output, result = new Run(report);
+    if (['failed', 'cancelled'].includes(report.status)) throw new IresiphiError(json.parse(report.firstError()), result);
     return result;
   } finally { signal?.removeEventListener('abort', cancel); }
 }

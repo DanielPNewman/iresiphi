@@ -173,10 +173,8 @@ and limits; fractional numbers, callbacks and live objects are rejected. Use
 
 Recipe and run handles own their data. `close()` is idempotent and further reads
 raise `HANDLE_CLOSED`. Started runs snapshot their arguments; closing the recipe
-does not cancel them. Batches are copies, limited to 8192 rows per call. Memory
-reports and evidence are materialized in full at completion; use bundle delivery
-for outputs where copying a complete report is too costly. No streaming or
-zero-copy transport is claimed. Bound validate/explain calls are synchronous.
+does not cancel them. Batches are copies, as [Reading a run](#reading-a-run)
+says. Bound validate/explain calls are synchronous.
 
 On JSON and NDJSON bindings, use `allowAbsentFields: ["discount"]` to allow a
 nullable field to be missing from every record of a delivery. An explicit null
@@ -191,3 +189,16 @@ Parsed JSON refuses unsafe whole numbers at any depth. A safe integer can still
 have been rounded from a fraction, and a Number loses trailing zeros. Use bigint
 from the original digits for whole numbers. Only original Buffer or Uint8Array
 bytes preserve the token. Converting an already rounded Number cannot recover it.
+
+### Reading a run
+
+Preparing inputs is synchronous. The worker materializes the result in native
+memory. Awaiting the run returns a handle. Each call to `batch` decodes only
+the requested rows synchronously. The default and maximum size for `batch`,
+`batches` and `rows` is the policy's `limits.batch_rows`, clamped to 1–8192.
+A larger request fails even at the end of the table. Iterators advance
+independently and stop with `HANDLE_CLOSED` after close.
+
+Manifest, diagnostics and evidence getters copy the entire requested record or
+list synchronously. Prefer a destination for large results. `readBundle` reads
+the whole bundle and converts all its rows on return.
