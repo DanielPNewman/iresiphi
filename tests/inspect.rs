@@ -263,7 +263,11 @@ fn a_comma_that_can_mark_thousands_or_decimals_is_noted() {
         assert_eq!(found, &first, "{values:?}");
     }
     // A format that is declared for another field does not say what this column means.
-    for format in [json!({"thousands": ","}), json!({"decimal": ","})] {
+    for format in [
+        json!({"thousands": ","}),
+        json!({"decimal": ","}),
+        json!({"thousands": ".", "decimal": ","}),
+    ] {
         let table = csv(json!({"number_format": {"weight": format}}), &[], &whole);
         assert_eq!(codes(&table), ["AMBIGUOUS_NUMBER"], "{format}");
         let first = &table["columns"][1]["reads_as"][0]["number_format"];

@@ -402,7 +402,7 @@ impl Numbers {
         let mut found: Vec<_> = found.collect();
         // Amounts seldom have three decimals in every value that has any.
         if self.unclear_comma().is_some() {
-            found.sort_by_key(|way| way.format.thousands.is_none() && way.format.decimal == ',');
+            found.sort_by_key(|way| way.format.decimal == ',');
         }
         found
     }
