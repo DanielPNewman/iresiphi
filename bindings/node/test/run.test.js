@@ -22,7 +22,9 @@ test('shared two-supplier golden: rows, schema, totals, reconciliation, diagnost
   assert.deepEqual(normalize(result.manifest.reconciliation), golden.expected.reconciliation);
   for (const [name, expected] of Object.entries(golden.expected.tables)) {
     assert.deepEqual(normalize(result.schema(name)), golden.expected.schema[name].columns);
-    const plain = expected.map(row => Object.fromEntries(Object.entries(row).map(([key, v]) => [key, v.kind === 'null' ? null : v.value])));
+    for (const row of result.batch(name))
+        assert.deepEqual(Object.keys(row), golden.expected.schema[name].columns.map(c => c.name));
+      const plain = expected.map(row => Object.fromEntries(golden.expected.schema[name].columns.map(({name: key}) => [key, row[key]]).map(([key, v]) => [key, v.kind === 'null' ? null : v.value])));
     assert.deepEqual(sorted(result.batch(name)), sorted(plain));
   }
   const diagnostics = result.diagnostics.map(({code,severity,subject,affected_count}) => ({code,severity,subject,affected_count}));

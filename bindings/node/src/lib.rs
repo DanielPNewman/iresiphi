@@ -293,7 +293,7 @@ impl Task for ReadBundleTask {
     type JsValue = JsString;
     fn compute(&mut self) -> napi::Result<String> {
         Ok(envelope(
-            iresiphi::sink::read_bundle(&self.path).map(|tables| json!(tables)),
+            iresiphi::sink::ordered_tables(&self.path).map(|tables| json!(tables)),
         ))
     }
     fn resolve(&mut self, env: Env, output: String) -> napi::Result<JsString> {

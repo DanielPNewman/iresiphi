@@ -706,6 +706,9 @@ pub struct Output {
     /// keys, measures and `_status`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub computed: Vec<Column>,
+    /// Visible measures and calculations in the order the author supplied them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_order: Option<Vec<String>>,
     /// One-to-many relationships from the anchor population whose activity is
     /// declared complete: a member with no records sums to zero instead of null.
     /// Order is not significant; the canonical JSON sorts it.

@@ -255,6 +255,34 @@ fn for_each_table(
     Ok(())
 }
 
+/// One table decoded in physical schema order, including its names when empty.
+#[derive(serde::Serialize)]
+pub struct OrderedTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Value>>,
+}
+
+/// Materialize a bundle for language bindings without sorting the keys of each row.
+pub fn ordered_tables(bundle: &Path) -> Result<BTreeMap<String, OrderedTable>> {
+    let mut tables = BTreeMap::new();
+    for_each_table(bundle, |name, columns, visit| {
+        let mut rows = Vec::new();
+        visit(&mut |values| {
+            rows.push(values.to_vec());
+            Ok(())
+        })?;
+        tables.insert(
+            name.into(),
+            OrderedTable {
+                columns: columns.iter().map(|s| s.to_string()).collect(),
+                rows,
+            },
+        );
+        Ok(())
+    })?;
+    Ok(tables)
+}
+
 /// Read a committed bundle back into typed tables using its companion schema.
 /// A bundle without a complete-marker manifest is refused.
 ///

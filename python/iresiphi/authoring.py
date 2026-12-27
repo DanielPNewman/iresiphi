@@ -1514,6 +1514,9 @@ def _summary(id: str, keys: list[Expr], columns: dict[str, Expr], filter: Expr |
         anchor, inputs = lines._id, [b.column(name, lines[name]._declared) for name in names]
     declared = b.output(id, anchor, inputs, eligibility=lines._declared.get("eligibility") if from_source else None,
                         filter=kept, group_by=names, aggregates=measures, computed=computed)
+    default_order = [m["name"] for m in measures if not m.get("hidden")] + [c["name"] for c in computed]
+    if list(columns) != default_order:
+        declared["column_order"] = list(columns)
     return Output(id, {**{name: lines[name] for name in names}, **columns}, declared, lines._anchor, lines._uses, lines)
 
 
