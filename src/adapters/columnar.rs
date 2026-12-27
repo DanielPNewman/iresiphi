@@ -1,6 +1,9 @@
 //! Open Parquet and Arrow files, check how their columns go with the fields of a source, and
 //! give single values of them.
-use super::{budgets::limit, check_cancel, err, formats::Formats, readings::Stored};
+use super::{
+    budgets::limit, check_cancel, err, formats::Formats, parquet_int96::check_int96,
+    readings::Stored,
+};
 use crate::model::*;
 use arrow_array::{Array, PrimitiveArray, RecordBatch, cast::AsArray};
 use arrow_cast::display::{ArrayFormatter, FormatOptions};
@@ -82,7 +85,8 @@ pub(super) fn open<'a>(
     let empty = || Box::new(std::iter::empty()) as Batches<'a>;
     match binding.adapter {
         Adapter::Parquet => {
-            let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::copy_from_slice(bytes))
+            let file = Bytes::copy_from_slice(bytes);
+            let builder = ParquetRecordBatchReaderBuilder::try_new(file.clone())
                 .map_err(|_| invalid(binding.adapter))?;
             let schema = builder.schema().clone();
             let projection = selected(&schema)?;
@@ -93,6 +97,13 @@ pub(super) fn open<'a>(
                 ProjectionMask::roots(builder.parquet_schema(), indices)
             });
             check_row_groups(builder.metadata(), &mask, limits, cancel)?;
+            for group in builder.metadata().row_groups() {
+                let leaves = 0..group.num_columns();
+                for leaf in leaves.filter(|leaf| mask.leaf_included(*leaf)) {
+                    let root = builder.parquet_schema().get_column_root_idx(leaf);
+                    check_int96(&file, group, leaf, schema.field(root), cancel)?;
+                }
+            }
             let reader = builder
                 .with_projection(mask)
                 .with_batch_size(limits.batch_rows.clamp(1, CHUNK_ROWS))

@@ -145,7 +145,8 @@ the order of the recipe and file by file, although they were read at the same ti
   and executes pushed eligibility filters and lookup key transfers.
   `columnar.rs` opens Parquet and Arrow IPC files and checks their columns, for
   `by_column/arrays.rs` and for `inspect`.
-  `columnar_ipc.rs` checks IPC message sizes before the Arrow reader allocates.
+  `columnar_ipc.rs` checks IPC message sizes before the Arrow reader allocates, and
+  `parquet_int96.rs` refuses old Parquet timestamps that the reader would get wrong.
   The optional `snowflake.rs` adapter reads an ordered table projection through a named connection profile (it does not currently execute pushed filters at the source).
   `ndjson.rs` turns lines into a JSON array for `inspect` and for errors, and `encodings.rs` turns the text of a
   CSV file into UTF-8.

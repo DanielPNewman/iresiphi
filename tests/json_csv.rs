@@ -1549,6 +1549,91 @@ fn columnar_dates_end_where_the_calendar_of_other_files_does() {
     }
 }
 
+/// A Parquet file of old timestamps, each a day before or after 1970 and nanoseconds in it.
+/// The column `other` always has one that does not fit in 64 bits.
+fn int96_file(times: &[Option<(i32, u64)>]) -> Vec<u8> {
+    use parquet::data_type::{ByteArray, ByteArrayType, Int96, Int96Type};
+    use parquet::{file::writer::SerializedFileWriter, schema::parser::parse_message_type};
+    let int96 = |(day, nanos): (i32, u64)| {
+        let mut value = Int96::new();
+        let day = (day + 2_440_588) as u32;
+        value.set_data(nanos as u32, (nanos >> 32) as u32, day);
+        value
+    };
+    let schema =
+        "message m { required binary id (UTF8); optional int96 at; required int96 other; }";
+    let schema = std::sync::Arc::new(parse_message_type(schema).unwrap());
+    let mut file = Vec::new();
+    let mut writer = SerializedFileWriter::new(&mut file, schema, Default::default()).unwrap();
+    // Two row groups, the second with all records, so that a later one is looked at too.
+    for times in [&times[..1], times] {
+        let ids =
+            (0..times.len()).map(|n| ByteArray::from(format!("{}-{n}", times.len()).as_str()));
+        let levels: Vec<i16> = times.iter().map(|time| i16::from(time.is_some())).collect();
+        let values: Vec<_> = times.iter().flatten().copied().map(int96).collect();
+        let others = vec![int96((2_932_896, 0)); times.len()];
+        let mut group = writer.next_row_group().unwrap();
+        let mut column = group.next_column().unwrap().unwrap();
+        let ids: Vec<_> = ids.collect();
+        column
+            .typed::<ByteArrayType>()
+            .write_batch(&ids, None, None)
+            .unwrap();
+        column.close().unwrap();
+        for (values, levels) in [(&values, Some(levels.as_slice())), (&others, None)] {
+            let mut column = group.next_column().unwrap().unwrap();
+            let typed = column.typed::<Int96Type>();
+            typed.write_batch(values, levels, None).unwrap();
+            column.close().unwrap();
+        }
+        group.close().unwrap();
+    }
+    writer.close().unwrap();
+    file
+}
+
+#[test]
+fn an_old_parquet_timestamp_is_exact_or_refused() {
+    const DAY: u64 = 86_400_000_000_000;
+    let fields = |column: &str| {
+        let at = json!({"path": column, "data_type": {"kind": "timestamp"}, "nullable": true});
+        json!({"id": string("id"), "at": at})
+    };
+    let one = |file: &[u8], column: &str| {
+        One::new("parquet", file, None, fields(column)).setting("timezone", json!("UTC"))
+    };
+    let (first, last) = ((-106_752, 763_145_224_192), (106_751, 85_636_854_775_807));
+    let file = int96_file(&[None, Some(first), Some((20_000, DAY - 1)), Some(last)]);
+    let rows = one(&file, "at").read().unwrap();
+    let times: Vec<_> = rows.iter().map(|row| row.fields["at"].clone()).collect();
+    let time = |value: &str| Value::Timestamp {
+        value: value.into(),
+    };
+    let expected = [
+        time("1677-09-21T00:12:43.145224192Z"),
+        time("2024-10-04T23:59:59.999999999Z"),
+        time("2262-04-11T23:47:16.854775807Z"),
+    ];
+    assert_eq!(times[2..], expected);
+    let inspected = one(&file, "at");
+    let contents = iresiphi::inspect(&inspected.bindings["lines"], &[], &inspected.policy);
+    assert_eq!(
+        contents.unwrap_err().code,
+        "INVALID_TIMESTAMP",
+        "the column other"
+    );
+
+    // A nanosecond before and after those, and the day that many programs write for no end.
+    let outside = [(first.0, first.1 - 1), (last.0, last.1 + 1), (2_932_896, 0)];
+    for outside in outside {
+        let file = int96_file(&[None, Some((0, 0)), Some(outside)]);
+        let error = one(&file, "at").read().unwrap_err();
+        assert_eq!(error.code, "INVALID_TIMESTAMP", "{outside:?}");
+        assert!(error.message.contains("column at has"), "{error:?}");
+    }
+    assert_eq!(one(&file, "other").code(), "INVALID_TIMESTAMP");
+}
+
 #[test]
 fn arrow_reads_negative_decimal_scale_and_checks_ipc_lengths() {
     use arrow_array::{Decimal128Array, RecordBatch, StringArray};

@@ -14,6 +14,7 @@ use super::super::{
         validate_decimal,
     },
     formats::Formats,
+    parquet_int96::check_int96,
 };
 use super::takes::Take;
 use super::{GiveUp, Read};
@@ -243,8 +244,12 @@ impl<'a> ParquetColumns<'a> {
         let mut taking = Taking::new(name, field, self.reader.formats, rows);
         for group in run {
             check_cancel(self.reader.cancel).map_err(|_| GiveUp)?;
-            let chunk = self.metadata.metadata().row_group(group).column(leaf);
-            let own_type = self.metadata.schema().field(column).data_type();
+            let own = self.metadata.schema().field(column);
+            let row_group = self.metadata.metadata().row_group(group);
+            let checked = check_int96(&self.bytes, row_group, leaf, own, self.reader.cancel);
+            checked.map_err(|_| GiveUp)?;
+            let own_type = own.data_type();
+            let chunk = row_group.column(leaf);
             // Only such texts are checked to be UTF-8 when they are read.
             let checked = chunk.column_descr().converted_type() == ConvertedType::UTF8;
             if is_text(logical_type(own_type)) && !checked {
