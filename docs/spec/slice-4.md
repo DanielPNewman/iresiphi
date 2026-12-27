@@ -63,5 +63,5 @@ Ticket 2 depends on ticket 1.
 
 ## Amendments (current implementation)
 
-- **Additional disqualifiers.** `reduction_reason` (`src/placement.rs`) also keeps targets local when the relationship has `range_keys` or calculated keys, when keys or target identity include `timestamp`, or when the target declares `unique` checks.
-- **Decimal declarations.** Recipe decimal fields no longer carry `(precision, scale)` parameters (`Type::Decimal` is `{"kind": "decimal"}`); decimal keys still stay local.
+- **Co-located SQLite reduction removed.** SQLite co-located lookup target reduction (`relationship_target_reduction`) was later removed so SQLite always reads whole tables into the local columnar executor ([sqlite.md](../sqlite.md)). Shared SQLite snapshot reading (`shared_read`) for equal declared path spellings remains active.
+- **Decimal declarations.** Recipe decimal fields no longer carry `(precision, scale)` parameters (`Type::Decimal` is `{"kind": "decimal"}`).

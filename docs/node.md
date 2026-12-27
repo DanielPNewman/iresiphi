@@ -152,7 +152,7 @@ core's bound checks, and the policy is optional there too.
 
 `recipe.draw(files, result)` returns one HTML page that shows how the files become the
 outputs, and which field matches which. Both arguments are optional. See
-[what the page shows](wiki/classes/recipe.md#draw).
+[what the page shows](wiki-ts/classes/recipe.md#draw).
 
 Runs use napi-rs workers and return promises. Abort requests the
 core cancellation token; cancellation is cooperative. A rejected run's

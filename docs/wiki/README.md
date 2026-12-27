@@ -99,9 +99,9 @@ Keep these invariants in mind when writing or generating Iresiphi code:
 2. **Division requires an explicit scale**: `a / b` raises `TypeError`. Write `a.divide(b, scale=2, rounding="half_even", on_zero="error")`.
 3. **Expressions have no Python truth value**: Never use `if expr:`, `and`, `or`, `not`, or `in` on an [`Expr`](classes/expr.md). Use `rsp.case(cond, then, otherwise)`, `&`, `|`, `~`, and `.is_in([...])`, and always parenthesize comparisons: `(a > 1) & (b == "X")`.
 4. **Test nulls with `.is_null()`**: `expr == None` raises `TypeError`. Use `expr.is_null()` or `~expr.is_null()`.
-5. **Unmatched lookups are kept, not dropped**: Every output table has `_status` (`"matched"`, `"unmatched"`, `"ambiguous"`, `"duplicate"`, or `"unresolved"` for groups) and `_reason`. Pass `strict=True` to `.lookup()` only when lookup failures should abort the run.
+5. **Unmatched lookups are kept, not dropped**: Every output table has `_status` (`"matched"`, `"unmatched"`, `"ambiguous"`, `"duplicate"`, `"incomplete"` for window/summary rows, or `"unresolved"` for groups) and `_reason`. Pass `strict=True` to `.lookup()` only when lookup failures should abort the run.
 6. **Always close Rust handles**: Use `with rsp.run(...) as result:` (and `with err.report:` in `except` handlers). Accessing a closed [`Recipe`](classes/recipe.md), [`Catalog`](classes/catalog.md), or [`RunResult`](classes/run-result.md) raises [`HandleClosedError`](exceptions/handle-closed-error.md).
-7. **`policy` is optional for normal runs**: Omit `policy` to allow reading the files in `bindings` and writing to `destination` and nothing else. Pass `rsp.policy(...)` when restricting roots or URIs, raising `limits`, enabling SQLite or PostgreSQL `placement`/`transfers`, turning on `evidence="full"` or `"full_compact"`, or setting `diagnostic_values=True`.
+7. **`policy` is optional for normal runs**: Omit `policy` to allow reading the files in `bindings` and writing to `destination` and nothing else. Pass `rsp.policy(...)` when restricting roots or URIs, raising `limits`, enabling PostgreSQL or Snowflake `placement` or PostgreSQL `transfers`, turning on `evidence="full"` or `"full_compact"`, or setting `diagnostic_values=True`.
 8. **Branch on `err.code` and `err.phase`**: Human `err.message` text is not a stable API contract and never includes raw data values unless `diagnostic_values=True`.
 
 ---
@@ -114,5 +114,5 @@ Keep these invariants in mind when writing or generating Iresiphi code:
 - [Dataset modeling guide](../modeling.md). Worked multi-source scenarios (invoice reconciliation, order payments and shipments, grain changes).
 - [Trace a result back to its inputs](../reconciliation.md). Tracing invoice lines through mappings, rates, and evidence.
 - [Explicit populations and allocation](../allocation.md). Period populations, completeness, and conservation-checked allocation.
-- [SQLite sources and source placement](../sqlite.md). Pushing eligibility filters and lookup key transfers to SQLite.
+- [SQLite sources](../sqlite.md). Reading ordinary rowid tables from SQLite files.
 - [Developer preview guide](../preview.md). Supported feature matrix, limits, and unresolved comparison contracts.

@@ -52,15 +52,19 @@ export type RecordData = {[key: string]: unknown};
 ### `Binding` and `Bindings`
 
 ```ts
+export type InMemory = {memory: Uint8Array; listed?: boolean} | {refused: string};
+
+export type JsonInput = string | Uint8Array | null | boolean | number | bigint | object;
+
 export interface Binding {
-  path: string | InMemory | readonly (string | InMemory)[]; // InMemory is made by json()
+  path: string | InMemory | readonly (string | InMemory)[];
   adapter: 'json' | 'ndjson' | 'csv' | 'xlsx' | 'sqlite' | 'arrow' | 'parquet' | 'postgres' | 'snowflake';
   settings?: {[key: string]: Data};
 }
 export type Bindings = {[source: string]: Binding};
 ```
 
-Prefer the helpers [`csv`](../functions/README.md#csv), [`json`](../functions/README.md#json), [`ndjson`](../functions/README.md#ndjson), [`xlsx`](../functions/README.md#xlsx), and [`sqlite`](../functions/README.md#sqlite) (plus experimental [`parquet`](../functions/README.md#parquet), [`arrow`](../functions/README.md#arrow), [`postgres`](../functions/README.md#postgres), and [`snowflake`](../functions/README.md#snowflake)), which resolve relative paths and map camelCase options to the exact Rust setting keys.
+Prefer the helpers [`csv`](../functions/README.md#csv), [`json`](../functions/README.md#json), [`ndjson`](../functions/README.md#ndjson), [`xlsx`](../functions/README.md#xlsx), and [`sqlite`](../functions/README.md#sqlite) (plus experimental [`parquet`](../functions/README.md#parquet), [`arrow`](../functions/README.md#arrow), [`postgres`](../functions/README.md#postgres), and [`snowflake`](../functions/README.md#snowflake)), which resolve relative paths, encode `JsonInput` values into `InMemory` buffers, and map camelCase options to the exact Rust setting keys.
 
 ### `Policy` and `PolicyOptions`
 
@@ -84,14 +88,14 @@ export interface PolicyOptions {
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `allowed_read_roots` / `allowed_output_roots` | *(omit both)* | Absolute directory/file paths permitted for reads and bundle and temporary file writes. When both are omitted, the run may read only the files in `bindings` and write only to `destination`. Both must be given together or both omitted. |
+| `allowed_read_roots` / `allowed_output_roots` | *(omit both)* | Absolute directory/file paths permitted for reads and bundle writes. When both are omitted and no remote allowlist (`allowed_read_uris`, `allowed_output_uris`, `allowed_database_targets`) is set, the run may read only the files in `bindings` and write only to `destination`. If any remote allowlist is set without local roots, local roots default to `[]` (denying local filesystem access). Both must be given together or both omitted. |
 | `allowed_read_uris` | `[]` | Allowed cloud object URI prefixes (`s3://`, `gs://`, `az://`, `abfss://`) for remote file bindings. |
 | `allowed_output_uris` | `[]` | Reserved allowlist for remote output URIs (bundles currently write local directories only). |
 | `allowed_database_targets` | `[]` | Authorized database endpoints required for TCP PostgreSQL bindings. |
-| `limits` | *(Rust defaults)* | Overrides for resource and timeout budgets (`engine_bytes`, `file_bytes`, `input_bytes`, `xlsx_bytes`, `worksheet_cells`, `field_bytes`, `json_depth`, `anchor_rows`, `component_rows`, `lookup_rows`, `candidate_pairs`, `output_bytes`, `retained_bytes`, `batch_rows`, `batch_bytes`, `transfer_keys`, `connect_timeout_secs`, `statement_timeout_secs`). |
+| `limits` | *(Rust defaults)* | Overrides for resource and timeout budgets (`engine_bytes`, `file_bytes`, `input_bytes`, `xlsx_bytes`, `worksheet_cells`, `field_bytes`, `json_depth`, `anchor_rows`, `component_rows`, `lookup_rows`, `candidate_pairs`, `output_bytes`, `retained_bytes`, `batch_rows`, `batch_bytes`, `transfer_keys`, `connect_timeout_secs`, `statement_timeout_secs`). Defaults scale from available memory (16 MiB floor, 256 MiB / 1M-row fallback). |
 | `diagnostic_values` | `false` | When `true`, diagnostic records may include raw source values (`record.values`, and up to 3 shown on `Found:` in `error.message`). |
-| `placement` | `'local'` | `'local'`, `'prefer_source'`, or `'require_source'` (PostgreSQL eligibility pushdown). |
-| `transfers` | `'none'` | `'none'` or `'keys'` (send lookup key values to capable SQLite or PostgreSQL targets up to `limits.transfer_keys`). |
+| `placement` | `'local'` | `'local'`, `'prefer_source'`, or `'require_source'` (PostgreSQL eligibility pushdown; also planned for Snowflake). |
+| `transfers` | `'none'` | `'none'` or `'keys'` (send lookup key values to capable PostgreSQL targets up to `limits.transfer_keys`). |
 | `evidence` | `'problems'` | `'problems'` (unresolved lines and agreeing duplicate candidates), `'full'` (every selected row with full candidate snapshots), or `'full_compact'` (every selected row with candidate references). |
 
 ### `RunSettings` and `Diagnostic`
@@ -117,10 +121,93 @@ export interface Diagnostic extends RecordData {
 
 ---
 
-### File Binding & Inspection Types
+### File binding and inspection types
 
-- File helper options: `Files` (`string | readonly string[]`), `Formats`, `NumberFormat`, `LeaveOut`, and `Unnamed` (workbook without `sheet` or SQLite database without `table`, accepted only by `inspect()`).
-- `inspect()` report types: `Contents`, `TableContents`, `ColumnContents`, `Reading`, `Note`, and `StoredAs`.
+```ts
+export type Files = string | readonly string[];
+
+export interface NumberFormat {
+  thousands?: ',' | '.' | ' ' | "'";
+  decimal?: '.' | ',';
+  symbol?: string;
+  negative?: 'minus' | 'brackets' | 'trailing_minus';
+}
+
+export interface Formats {
+  dateFormat?: string | {[field: string]: string};
+  timestampFormat?: string | {[field: string]: string};
+  timezone?: string | {[field: string]: string};
+  numberFormat?: NumberFormat | {[field: string]: NumberFormat};
+}
+
+export type LeaveOut = {
+  [column: string]:
+    | string
+    | string[]
+    | {equals?: string | string[]; starts_with?: string | string[]};
+};
+
+// Workbook without sheet/range or SQLite database without table (accepted only by inspect())
+export interface Unnamed {
+  readonly path: string | readonly string[];
+  readonly adapter: 'xlsx' | 'sqlite';
+  readonly settings?: {[key: string]: Data};
+}
+
+export type StoredAs =
+  | 'text'
+  | 'number'
+  | 'boolean'
+  | 'date'
+  | 'real'
+  | 'blob'
+  | 'error'
+  | 'formula_without_result'
+  | 'other';
+
+export interface Reading {
+  type: string;
+  date_format?: string;
+  number_format?: NumberFormat;
+  excel_dates?: boolean;
+  decimal_quantization?: boolean;
+}
+
+export interface ColumnContents {
+  name: string;
+  reads_as: Reading[];
+  nearly?: {type: string; others: bigint; places: string[]};
+  stored?: {[kind in StoredAs]?: bigint};
+  blank: bigint;
+  distinct: bigint;
+  samples?: string[];
+}
+
+export interface Note {
+  code: string;
+  message: string;
+  remediation: string;
+  places?: string[];
+}
+
+export interface TableContents {
+  sheet?: string;
+  table?: string;
+  ranges?: string[];
+  arrays?: string[];
+  rows: bigint;
+  left_out?: bigint;
+  columns: ColumnContents[];
+  key?: {unique: boolean; repeated: bigint; blank: bigint; places: string[]};
+  notes: Note[];
+}
+
+export interface Contents {
+  adapter: string;
+  files: bigint;
+  tables: TableContents[];
+}
+```
 
 ## Authoring Helper Types
 
@@ -144,7 +231,7 @@ export interface Diagnostic extends RecordData {
 | `Column<N, K>` | `Expr<K>` tagged with its output column name `N` |
 | `AnyOutput` | Base interface of any [`Output`](../classes/output.md) handle |
 | `KeyColumns<P>` | Key columns carried onto a summary [`Output`](../classes/output.md) from `oneRowPer` |
-| `WindowSpec` | Partitioned window column specification passed to `rsp.window()` |
+| `WindowSpec` | `{function: WindowFunction; partitionBy?: readonly string[]; orderBy: readonly {field: string; descending?: boolean}[]; value?: string; offset?: number}`, passed to `rsp.window()` |
 
 ---
 

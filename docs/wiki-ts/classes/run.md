@@ -24,7 +24,7 @@ Rows returned by [`rows()`](#rows), [`batch()`](#batch), and [`batches()`](#batc
 | `rsp.boolean()` | `boolean` | `true` or `false` |
 | Missing | `null` | SQL/data null |
 
-Every output table also includes system columns `_status` (`'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, or `'unresolved'`/`'incomplete'` for grouped outputs) and `_reason`.
+Every output table also includes system columns `_status` (`'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, `'incomplete'` for window or summary rows, or `'unresolved'` for grouped outputs) and `_reason` (and `_parent` on detail outputs).
 
 ---
 
@@ -101,7 +101,13 @@ Returns the names of in-memory result tables. Empty (`[]`) when the run wrote to
 result.schema(table: string): RecordData[]
 ```
 
-Returns a copied array of column descriptors (`name`, `type: {kind}`, `ownership`). Throws [`IresiphiError`](iresiphi-error.md) (`UNKNOWN_OUTPUT` or `OUTPUT_WRITTEN`).
+Returns a copied array of column descriptors (`name`, `type: {kind}`, `role`, `ownership`, `grain`, `origins`, and `additive` on population outputs). Throws [`IresiphiError`](iresiphi-error.md) (`UNKNOWN_OUTPUT` or `OUTPUT_WRITTEN`).
+
+```ts
+for (const col of result.schema('totals')) {
+  console.log(col.name, col.type, col.ownership);
+}
+```
 
 ---
 
@@ -112,6 +118,11 @@ result.rowCount(table: string): bigint
 ```
 
 Returns the total number of rows in `table` as a `bigint`. Throws `UNKNOWN_OUTPUT` or `OUTPUT_WRITTEN`.
+
+```ts
+const n: bigint = result.rowCount('totals');
+console.log('rows:', n);
+```
 
 ---
 
@@ -149,6 +160,11 @@ result.batch(
 
 Throws [`IresiphiError`](iresiphi-error.md) (`INVALID_ARGUMENT`) if `offset < 0`, `rows < 1`, `rows > 8192`, or either is not a safe integer.
 
+```ts
+const page = result.batch('totals', 0, 100);
+console.log('first page:', page.length);
+```
+
 ---
 
 ### `batches`
@@ -161,6 +177,12 @@ result.batches(
 ```
 
 Generator yielding non-empty arrays of up to `rows` (default/max `8192`) copied row objects until the table is exhausted.
+
+```ts
+for (const chunk of result.batches('totals', 1000)) {
+  console.log('chunk size:', chunk.length);
+}
+```
 
 ---
 
@@ -187,6 +209,12 @@ result.evidence(
 - By default (`policy.evidence: 'problems'`), only unresolved lines (`_status !== 'matched'`) and resolved lines matched through agreeing duplicate candidates produce primary/candidate/detail evidence. Set `policy.evidence: 'full'` (full candidate snapshots) or `'full_compact'` (candidate references) to record evidence for every selected line. Allocation and duplicate evidence do not depend on it.
 - For a bundle run (`destination` provided), throws [`IresiphiError`](iresiphi-error.md) (`OUTPUT_WRITTEN`) naming the bundle table (e.g. `_evidence`) to read via [`rsp.readBundle()`](../functions/README.md#readbundle).
 
+```ts
+const unresolved = result.evidence('primary');
+const candidates = result.evidence('candidate');
+const duplicates = result.evidence('duplicate');
+```
+
 ---
 
 ### `close`
@@ -196,6 +224,15 @@ result.close(): void
 ```
 
 Releases the retained report and tables. Safe to call repeatedly. Any rows, manifests, or diagnostics already returned remain valid JS objects.
+
+```ts
+const result = await rsp.run(recipe, files);
+try {
+  console.log(result.status);
+} finally {
+  result.close();
+}
+```
 
 ---
 

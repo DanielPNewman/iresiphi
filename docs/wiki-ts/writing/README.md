@@ -19,11 +19,27 @@ TypeScript catches misspelled fields, bad lookup keys, and mixed types at compil
 ```ts
 rsp.record<F extends Fields>(
   fields: F & {lookup?: never; details?: never},
-  options: {identity: Names<F>; grain?: Names<F>},
+  options: {
+    identity: (keyof F & string) | readonly (keyof F & string)[];
+    grain?: (keyof F & string) | readonly (keyof F & string)[];
+  },
 ): RecordType<F>
 ```
 
-Declares what one row of a dataset holds. Returns a [`RecordType<F>`](../classes/record-type.md) with `.with(more)` for extending schemas.
+- **`fields`** *(required)*: Map of field names to [`Field`](../classes/field.md) descriptors (`lookup` and `details` are reserved).
+- **`options.identity`** *(required)*: Field name(s) that uniquely identify each record (`DUPLICATE_IDENTITY` on clashes).
+- **`options.grain`** *(optional, default `options.identity`)*: Conceptual grain field name(s) when different from `identity`.
+
+Returns a [`RecordType<F>`](../classes/record-type.md) with `.with(more)` for extending schemas.
+
+```ts
+const Line = rsp.record({
+  id: rsp.text(),
+  sku: rsp.text(),
+  qty: rsp.decimal(),
+  sold: rsp.date(),
+}, {identity: 'id'});
+```
 
 ---
 
@@ -40,7 +56,22 @@ rsp.month(): Field<'text'>
 rsp.period(): Field<'text'>
 ```
 
-Create typed [`Field<K>`](../classes/field.md) descriptors inside `record()`.
+- **`options.path`** *(optional)*: Explicit column name or JSON pointer when it differs from the property name.
+- **`options.nullable`** *(optional, default `false`)*: Permits missing (`null`) values in input data.
+
+```ts
+const Event = rsp.record({
+  id: rsp.text({path: 'Event ID'}),
+  count: rsp.integer(),
+  amount: rsp.decimal(),
+  active: rsp.boolean(),
+  booked: rsp.date(),
+  loggedAt: rsp.timestamp({nullable: true}),
+}, {identity: 'id'});
+
+const EventMonth = Event.with({month: rsp.month()});
+const EventQuarter = Event.with({quarter: rsp.period()});
+```
 
 ---
 
@@ -55,18 +86,29 @@ rsp.source<F extends Fields>(
     header?: {[N in keyof F]?: string};
     fields?: {[N in keyof F]?: string};
     nested?: readonly (readonly [path: string, fields: {[N in keyof F]?: string}])[];
-    unique?: {[check: string]: Names<F>};
+    unique?: {[check: string]: (keyof F & string) | readonly (keyof F & string)[]};
   },
 ): Row<F>
 ```
 
-Declares a named input returning a [`Row<F>`](../classes/row.md) handle. Bind a file to `id` at run time with [`csv`, `json`, `ndjson`, `xlsx`, or `sqlite`](../functions/README.md#file-bindings).
+Declares a named input returning a [`Row<F>`](../classes/row.md) handle. Bind `id` at run time with [`csv`, `json`, `ndjson`, `xlsx`, `sqlite`](../functions/README.md#file-binding-functions) (or experimental `parquet`, `arrow`, `postgres`, `snowflake`).
 
-- **`array`**: JSON pointer to the array of rows (`''` when the root JSON document is an array). Omit for CSV, XLSX, SQLite, and NDJSON.
-- **`header`**: Fields read from the JSON object surrounding `array`.
-- **`fields`**: Per-source column name or JSON pointer overrides.
-- **`nested`**: Arrays inside arrays from outermost in, each paired with fields inherited at that level, e.g. `nested: [['/invoices', {invoiceId: '/id'}], ['/lines', {}]]`. Cannot be combined with `array`.
-- **`unique`**: Business-key uniqueness checks, e.g. `{billedOnce: ['shipment', 'charge']}`. Clashing rows are kept with `_status === 'duplicate'`.
+- **`id`** *(required)*: Source ID used in runtime `Bindings`.
+- **`record`** *(required)*: [`RecordType`](../classes/record-type.md) schema.
+- **`layout.array`** *(optional)*: JSON pointer to the repeating array (`''` for a root array). Omit for CSV, XLSX, SQLite, Parquet, Arrow, databases, and NDJSON.
+- **`layout.header`** *(optional, default `{}`)*: Fields inherited from the JSON object surrounding `array`.
+- **`layout.fields`** *(optional)*: Per-source column name or JSON pointer overrides.
+- **`layout.nested`** *(optional, default `[]`)*: Outermost-to-innermost nested array levels paired with fields inherited at each level (cannot be combined with `array`).
+- **`layout.unique`** *(optional, default `{}`)*: Business-key uniqueness checks. Clashing rows are kept with `_status === 'duplicate'`.
+
+```ts
+const lines = rsp.source('lines', Line, {
+  array: '/lines',
+  header: {sold: '/date'},
+  fields: {qty: '/quantity'},
+  unique: {onePerSku: ['sku', 'sold']},
+});
+```
 
 ---
 
@@ -88,16 +130,35 @@ rsp.population<F extends Fields>(
 
 Creates one row for every `each` row in every declared period, even where no activity occurred.
 
-- `record` must be `each`'s record extended with exactly one `rsp.month()` or `rsp.period()` field (e.g. `Store.with({month: rsp.month()})`).
-- Pass `months` (shorthand for monthly calendars) or `periods` with `calendar` (`'month'`, `'day'`, `'quarter'`, `'custom'`, or `{week: {start: 'monday'}}`).
-- For `calendar: 'custom'`, `periods` must be a source field and `boundaries` names the `{start, end}` date fields on that source (`start <= date < end`).
-- `where` filters `each` rows before any lookup (cannot reference lookups).
+- **`id`** *(required)*: Population ID.
+- **`record`** *(required)*: `each`'s record extended with one `rsp.month()` or `rsp.period()` field.
+- **`options.each`** *(required)*: Recipient `source()` handle.
+- **`options.months`** *(mutually exclusive with `periods`)*: Monthly period keys (`'YYYY-MM'`, array, or source field `Expr<'text'>`).
+- **`options.periods` + `options.calendar`** *(mutually exclusive with `months`)*: Period keys under `'month'`, `'day'`, `'quarter'`, `'custom'`, or `{week: {start: 'monday'}}`.
+- **`options.boundaries`** *(required for `calendar: 'custom'`)*: `{start, end}` date field names on the period source (`start <= date < end`).
+- **`options.where`** *(optional)*: Pre-lookup boolean predicate filtering `each` rows.
+
+```ts
+const CustomerMonth = Customer.with({month: rsp.month()});
+const pop = rsp.population('customer_month', CustomerMonth, {
+  each: customers,
+  months: ['2026-01', '2026-02'],
+  where: customers.active.equals(true),
+});
+
+const CustomerQuarter = Customer.with({quarter: rsp.period()});
+const qPop = rsp.population('customer_quarter', CustomerQuarter, {
+  each: customers,
+  periods: ['2026-Q1', '2026-Q2'],
+  calendar: 'quarter',
+});
+```
 
 ---
 
 ## Relationship Conditions (`When`)
 
-Pass these in `when` on [`.lookup()`](../classes/row.md#lookup) or [`.details()`](../classes/row.md#details). A field read through a lookup that is unmatched or ambiguous is `null` and marks the row unresolved. This holds also when the field is read inside the calculated key of another lookup that the row reads, but not for totals over details.
+Pass these in `when` on [`.lookup()`](../classes/row.md#lookup) or [`.details()`](../classes/row.md#details).
 
 ### `validOn`
 
@@ -109,7 +170,14 @@ rsp.validOn<K extends 'date' | 'timestamp'>(
 ): When
 ```
 
-Matches target rows in effect on `date` (date or timestamp): `validFrom <= date < validTo`. A `null` `validTo` is open-ended.
+Matches target rows in effect on `date`: `validFrom <= date < validTo` (`null` `validTo` is open-ended).
+
+```ts
+const rate = lines.lookup(rates, {
+  on: {sku: lines.sku},
+  when: rsp.validOn(lines.sold, rates.start, rates.end),
+});
+```
 
 ### `inRange`
 
@@ -122,7 +190,19 @@ rsp.inRange<K extends 'decimal' | 'integer' | 'date' | 'timestamp'>(
 ): When
 ```
 
-Matches target rows whose band contains `value` (default `lower <= value < upper`). A `null` bound is open-ended. Multiple `inRange()` conditions may be passed in `when: [...]`.
+- **`bounds`** *(optional, default `'half_open'`)*:
+  - `'half_open'`: `lower <= value < upper`
+  - `'inclusive'`: `lower <= value <= upper`
+  - `'upper_inclusive'`: `lower < value <= upper`
+  - `'exclusive'`: `lower < value < upper`
+- A `null` `lower` or `upper` is open-ended. Multiple `inRange()` conditions may be passed in `when: [...]`.
+
+```ts
+const band = shipments.lookup(bands, {
+  on: {zone: shipments.zone},
+  when: rsp.inRange(shipments.weight, bands.minKg, bands.maxKg, 'upper_inclusive'),
+});
+```
 
 ### `inMonth`
 
@@ -132,13 +212,27 @@ rsp.inMonth(date: Expr<'date'>, month: Expr<'text'>): When
 
 Matches target rows whose calendar `date` falls within a population row's `month` (`'YYYY-MM'`).
 
+```ts
+const sales = pop.details(txns, {
+  on: {customer: pop.id},
+  when: rsp.inMonth(txns.booked, pop.month),
+});
+```
+
 ### `inPeriod`
 
 ```ts
 rsp.inPeriod(date: Expr<'date'>, period: Expr<'text'>, calendar: Calendar): When
 ```
 
-Matches target rows whose calendar `date` falls within a population row's `period` under the declared `calendar` (`'month'`, `'day'`, `'quarter'`, `'custom'`, or `{week: {start: ...}}`).
+Matches target rows whose calendar `date` falls within a population row's `period` under `calendar` (`'month'`, `'day'`, `'quarter'`, `'custom'`, or `{week: {start: ...}}`).
+
+```ts
+const qSales = qPop.details(txns, {
+  on: {customer: qPop.id},
+  when: rsp.inPeriod(txns.booked, qPop.quarter, 'quarter'),
+});
+```
 
 ---
 
@@ -150,7 +244,13 @@ Matches target rows whose calendar `date` falls within a population row's `perio
 rsp.constant<K extends Kind>(kind: K, value: Constant<K>): Expr<K>
 ```
 
-Creates a typed literal [`Expr<K>`](../classes/expr.md) when no other `Expr` establishes the type (e.g. `rsp.constant('decimal', 100).minus(share)` or `rsp.constant('decimal', '0.00')` as a column value).
+Creates a typed literal [`Expr<K>`](../classes/expr.md) when no other `Expr` establishes the type.
+
+```ts
+const remaining = rsp.constant('decimal', 100).minus(share);
+const zero = rsp.constant('decimal', '0.00');
+const startDay = rsp.constant('date', '2026-01-01');
+```
 
 ### `coalesce`
 
@@ -160,25 +260,44 @@ rsp.coalesce<K extends Kind>(value: Expr<K>, ...others: Operand<K>[]): Expr<K>
 
 Returns the first non-null value among `value` and `others` (all of type `K`).
 
+```ts
+const note = rsp.coalesce(lines.note, lines.sku, 'none');
+const total = rsp.coalesce(refunds.amount.sum(), '0.00');
+```
+
 ### `joinText`
 
 ```ts
 rsp.joinText(values: readonly Operand<'text'>[], separator = ''): Expr<'text'>
 ```
 
-Returns the text values one after another with `separator` between them: `rsp.joinText([line.region, line.code], '-')`. It is null when any value is null, so give one that may be missing as `rsp.coalesce(value, '')`. A value of another type needs `.toText()`.
+Concatenates text values with `separator` between them (returns `null` if any element is `null`; convert non-text values with `.toText()`).
+
+```ts
+const fullKey = rsp.joinText([lines.region, lines.sku], '-');
+```
 
 ### `case`
 
 ```ts
-rsp.case<K extends Kind>(
+// Overload 1: `then` is an Expr<K>
+rsp.case<K extends Kind>(when: Expr<'boolean'>, then: Expr<K>, otherwise: Operand<K>): Expr<K>
+// Overload 2: `otherwise` is an Expr<K>
+rsp.case<K extends Kind>(when: Expr<'boolean'>, then: Constant<K>, otherwise: Expr<K>): Expr<K>
+// Overload 3: both branches are plain JS constants (string | boolean | number | bigint; use rsp.constant() for decimals/dates/timestamps)
+rsp.case<A extends string | boolean | number | bigint>(
   when: Expr<'boolean'>,
-  then: Expr<K> | Constant<K>,
-  otherwise: Expr<K> | Constant<K>,
-): Expr<K>
+  then: A,
+  otherwise: A,
+): Expr<KindOf<A>>
 ```
 
-Returns `then` where `when` is `true`, and `otherwise` where `when` is `false` or `null`. Note: `case` is a reserved keyword in JS, so access it as `rsp.case(...)` or `import {case as whenCase} from '@iresiphi/node'`.
+Returns `then` where `when` is `true`, and `otherwise` where `when` is `false` or `null`. (`case` is a JS keyword, so call `rsp.case(...)` or `import {case as whenCase} from '@iresiphi/node'`.)
+
+```ts
+const band = rsp.case(lines.qty.atLeast('100'), 'bulk', 'standard');
+const adjusted = rsp.case(lines.active, lines.qty.times('0.90'), lines.qty);
+```
 
 ### `count`
 
@@ -186,9 +305,19 @@ Returns `then` where `when` is `true`, and `otherwise` where `when` is `false` o
 rsp.count(what: AnyRows | AnyOutput | Expr<Kind>, options?: {where?: Expr<'boolean'>}): Expr<'integer'>
 ```
 
-Pass `.details()` rows or an earlier [`Output`](../classes/output.md) to count rows (`count_records`), or pass one of their field/column `Expr` values to count non-null values (`count_non_null`).
+- **`what`** *(required)*: `.details()` rows or an earlier [`Output`](../classes/output.md) to count rows (`count_records`), or one of their `Expr` fields/columns to count non-null values (`count_non_null`).
+- **`options.where`** *(optional)*: Boolean predicate selecting which rows count (decides before the value expression runs).
 
-`where` picks the rows that count, here as in `.sum()` and the other totals. The filter decides first: a line it leaves out cannot fail the measure, even when its value cannot be calculated. What the line read still counts toward its status.
+```ts
+const summary = rsp.output('summary', {
+  oneRowPer: review.customer,
+  columns: {
+    rows: rsp.count(review),
+    matchedRows: rsp.count(review, {where: rsp.status(review).equals('matched')}),
+    pricedRows: rsp.count(review.expected),
+  },
+});
+```
 
 ### `status`
 
@@ -196,10 +325,18 @@ Pass `.details()` rows or an earlier [`Output`](../classes/output.md) to count r
 rsp.status(rows?: AnyOutput): Expr<'text'>
 ```
 
-- `rsp.status(lines)`: status of each row of output `lines`, for use in `where` when summarizing `lines`.
-- `rsp.status()`: status of the row being written, for use in an output's `filter` and in summary columns.
+- `rsp.status(output)`: status of each row of `output` inside `where` when summarizing `output`.
+- `rsp.status()`: status of the row being written inside an output's `filter` or summary columns.
 
-Values: `'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'` (and `'unresolved'` / `'incomplete'` on grouped outputs).
+Values: `'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, `'incomplete'` (window/summary rows), `'unresolved'` (grouped outputs).
+
+```ts
+const problemsOnly = rsp.output('problems', {
+  oneRowPer: lines,
+  columns: {id: lines.id, expected},
+  filter: rsp.status().equals('matched').not(),
+});
+```
 
 ### `graduated`
 
@@ -212,12 +349,36 @@ rsp.graduated(
     rate: Expr<'decimal' | 'integer'>;
     bounds: RangeBounds;
     scale: number;
-    rounding?: Rounding;
+    rounding?: Rounding; // default 'half_even'
   },
 ): Expr<'decimal'>
 ```
 
-Evaluates marginal charges across bands of a matched `.details()` tier schedule. Must stand alone as a column value in `output({columns})`; only the output's `filter` may reference it.
+- **`quantity`** *(required)*: Anchor numeric expression to charge across tiers.
+- **`options.lower`**, **`options.upper`**, **`options.rate`** *(required)*: Direct fields on a matched `.details()` tier schedule (`upper` may be nullable for an open top band).
+- **`options.bounds`** *(required)*: `'half_open'`, `'inclusive'`, `'upper_inclusive'`, or `'exclusive'`.
+- **`options.scale`** *(required)*: Decimal places (`0..38`).
+- **`options.rounding`** *(optional, default `'half_even'`)*: `'half_even'`, `'toward_zero'`, `'ceiling'`, or `'away_from_zero'`.
+
+Must stand alone as a column value in `output({columns})`; only the output's `filter` may reference it.
+
+```ts
+const schedule = usage.details(tiers, {on: {plan: usage.plan}});
+const charges = rsp.output('charges', {
+  oneRowPer: usage,
+  columns: {
+    id: usage.id,
+    charge: rsp.graduated(usage.qty, {
+      lower: schedule.lo,
+      upper: schedule.hi,
+      rate: schedule.rate,
+      bounds: 'half_open',
+      scale: 2,
+      rounding: 'half_even',
+    }),
+  },
+});
+```
 
 ### `allocate`
 
@@ -237,10 +398,31 @@ rsp.allocate(
 
 Shares a decimal `quantity` (read through a single `.lookup()` from a population) across matching population rows in proportion to `by`.
 
-- `residual: 'largest_remainder'` distributes the rounding remainder deterministically so shares sum exactly to `quantity`; `'report'` rounds each share and records the remainder in evidence.
-- `among` restricts which population rows receive a share.
-- `nullWeight: 'zero'` and `unallocated: 'report'` opt into non-error handling for missing weights or unallocated partitions.
-- Must stand alone as a column value in `output({columns})`; only the output's `filter` may reference that allocation expression.
+- **`options.by`** *(required)*: Weight expression per population member.
+- **`options.scale`** *(required)*: Target decimal places (`0..38`).
+- **`options.residual`** *(required)*: `'largest_remainder'` distributes rounding remainder deterministically so shares conserve `quantity`; `'report'` rounds each share and records the remainder in evidence.
+- **`options.among`** *(optional)*: Boolean predicate restricting eligible recipients.
+- **`options.nullWeight`** *(optional)*: `'zero'` treats null weights as zero instead of failing.
+- **`options.unallocated`** *(optional)*: `'report'` records unallocated partitions instead of failing.
+
+Must stand alone as a column value in `output({columns})`; only the output's `filter` may reference it.
+
+```ts
+const target = pop.lookup(targets, {on: {region: pop.region, month: pop.month}});
+const shares = rsp.output('shares', {
+  oneRowPer: pop,
+  columns: {
+    customer: pop.id,
+    month: pop.month,
+    goal: rsp.allocate(target.goal, {
+      by: pop.weight,
+      scale: 2,
+      residual: 'largest_remainder',
+      nullWeight: 'zero',
+    }),
+  },
+});
+```
 
 ---
 
@@ -259,7 +441,27 @@ rsp.output<C extends Columns, P extends AnyRows | Expr<any> | readonly Expr<any>
 ): Output<C> & KeyColumns<P>
 ```
 
-Defines a result table returning an [`Output`](../classes/output.md). See [`Output`](../classes/output.md) for grouping (`oneRowPer`), summary rules, and edge cases.
+Defines a result table returning an [`Output`](../classes/output.md).
+
+- **`id`** *(required)*: Unique table name across the recipe.
+- **`options.oneRowPer`** *(required)*: Anchor `Row`, upstream `Column` / `Column[]` for grouped summaries, or `[]` for a grand total.
+- **`options.columns`** *(required)*: Output column definitions.
+- **`options.eligible`** *(optional)*: Pre-lookup boolean predicate on the anchor's own fields (refuses totals in every case with `UNSUPPORTED_OPERATION`).
+- **`options.filter`** *(optional)*: Post-lookup boolean filter on finished rows.
+- **`options.include`** *(optional)*: Extra `.lookup()` handle(s) to match and include in evidence.
+
+```ts
+const review = rsp.output('review', {
+  oneRowPer: lines,
+  eligible: lines.qty.moreThan('0'),
+  columns: {
+    id: lines.id,
+    sku: lines.sku,
+    expected: lines.qty.times(rate.rate).round(2),
+  },
+  filter: rsp.status().equals('matched'),
+});
+```
 
 ---
 
@@ -269,11 +471,14 @@ Defines a result table returning an [`Output`](../classes/output.md). See [`Outp
 rsp.stack<O extends AnyOutput>(id: string, outputs: readonly [O, AnyOutput, ...AnyOutput[]]): O
 ```
 
-One table of the rows of earlier outputs: the first output's rows, then the next's. Every output has the same columns with the same types, and one row for each record of a source or population: a summary, a detail output or another stack cannot be one of them. No row is merged or dropped, and each row's evidence names the record it came from. The result has the first output's columns. Throws `TypeError` when `outputs` is not two or more outputs, when one is listed twice, or when their columns differ. See [the guide](../../authoring.md#sources-with-different-layouts).
+Concatenates two or more source- or population-anchored outputs with identical column names and types (no summaries, detail outputs, or nested stacks). Rows keep their order and evidence.
 
 ```ts
-const lines = rsp.stack('lines', [aLines, bLines]);
-const byCarrier = rsp.output('by_carrier', {oneRowPer: lines.carrier, columns: {charge: lines.charge.sum()}});
+const allLines = rsp.stack('lines', [aLines, bLines]);
+const byCarrier = rsp.output('by_carrier', {
+  oneRowPer: allLines.carrier,
+  columns: {charge: allLines.charge.sum()},
+});
 ```
 
 ---
@@ -281,13 +486,41 @@ const byCarrier = rsp.output('by_carrier', {oneRowPer: lines.carrier, columns: {
 ## `window`
 
 ```ts
-rsp.window<O extends AnyOutput, W extends {[name: string]: WindowSpec}>(
+interface WindowSpec {
+  function: 'row_number' | 'rank' | 'dense_rank' | 'lag' | 'lead' | 'running_sum' | 'running_min' | 'running_max' | 'running_count';
+  partitionBy?: readonly string[];
+  orderBy: readonly {field: string; descending?: boolean}[];
+  value?: string;
+  offset?: number; // default 1 for lag/lead
+}
+
+rsp.window<O extends AnyOutput, C extends {[name: string]: WindowSpec}>(
   id: string,
-  options: {over: O; columns: W},
-): Output<...>
+  options: {over: O; columns: C},
+): O & Output<{[N in keyof C]: Expr<any>}>
 ```
 
-Computes partitioned ranking (`row_number`, `rank`, `dense_rank`), offset (`lag`, `lead`), and running aggregate (`running_sum`, `running_min`, `running_max`, `running_count`) columns over the finished rows of an earlier output `over`. Include `over` in `rsp.recipe(...)` before the window output.
+Appends partitioned ranking, offset, and running aggregate columns to the finished rows of an earlier output `over`. Include `over` in `rsp.recipe(...)` before the window output.
+
+```ts
+const ranked = rsp.window('ranked', {
+  over: review,
+  columns: {
+    rowNum: {
+      function: 'row_number',
+      partitionBy: ['sku'],
+      orderBy: [{field: 'expected', descending: true}],
+    },
+    prevExpected: {
+      function: 'lag',
+      partitionBy: ['sku'],
+      orderBy: [{field: 'id'}],
+      value: 'expected',
+      offset: 1,
+    },
+  },
+});
+```
 
 ---
 
@@ -301,7 +534,17 @@ rsp.recipe(
 ): Recipe
 ```
 
-Collects all sources, populations, relationships, and required capabilities (`'population'`, `'allocation'`) from `outputs`, orders dependent summaries after the outputs they read, and returns a Rust-validated [`Recipe`](../classes/recipe.md). `annotations` are metadata notes that do not change `recipe.hash` (and cannot contain machine-local paths).
+- **`name`** *(required)*: Human-readable recipe name.
+- **`outputs`** *(required)*: One `Output` or an ordered array of `Output`s (dependent summaries are ordered automatically).
+- **`options.annotations`** *(optional)*: Metadata notes that do not change `recipe.hash` (must not contain machine-local paths).
+
+Collects all sources, populations, relationships, and required capabilities (`'population'`, `'allocation'`) from `outputs` and returns a Rust-validated [`Recipe`](../classes/recipe.md).
+
+```ts
+const compiled = rsp.recipe('Invoice review', [review, ranked], {
+  annotations: {owner: 'finance-ops'},
+});
+```
 
 ---
 

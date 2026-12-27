@@ -114,7 +114,7 @@ row.details<T extends Fields>(
 #### Arguments
 
 - **`target`** *(required)*: Row handle returned by [`rsp.source()`](../writing/README.md#source).
-- **`how.on`** *(optional)*: Target-field-to-source-field equality map.
+- **`how.on`** *(optional)*: Target-field-to-source-field equality map (`Matching<T>`), or a list of calculated key pairs (`MatchingPairs<T>`, target key first: `[[refunds.code.trim(), lines.code.trim()]]`). May be omitted only if `when` supplies at least one condition.
 - **`how.when`** *(optional)*: Additional [`validOn()`](../writing/README.md#validon), [`inRange()`](../writing/README.md#inrange), [`inMonth()`](../writing/README.md#inmonth), or [`inPeriod()`](../writing/README.md#inperiod) conditions.
 - **`how.name`** *(optional)*: Explicit relationship ID.
 - **`how.complete`** *(optional, default `false`)*: Valid **only** on a [`population()`](../writing/README.md#population) row handle. Declares that no matching detail records are missing from the source, so a population row with zero detail matches has a sum of `'0'` instead of `null`.
@@ -156,10 +156,22 @@ const prices = rsp.source('prices', Price);
 const refunds = rsp.source('refunds', Refund);
 
 const price = lines.lookup(prices, {
-  on: {sku: lines.sku},
+  on: [[prices.sku.trim(), lines.sku.trim()]],
   when: rsp.validOn(lines.sold, prices.start, prices.end),
+  name: 'line_price',
+  oneToOne: false,
+  strict: false,
 });
-const lineRefunds = lines.details(refunds, {on: {lineId: lines.id}});
+const lineRefunds = lines.details(refunds, {
+  on: {lineId: lines.id},
+  name: 'line_refunds',
+});
+// On a population handle, pass complete: true when zero matching details means '0' instead of null:
+// const popRefunds = customerMonth.details(refunds, {
+//   on: {customer: customerMonth.id},
+//   when: rsp.inMonth(refunds.booked, customerMonth.month),
+//   complete: true,
+// });
 
 const review = rsp.output('review', {
   oneRowPer: lines,
@@ -179,7 +191,7 @@ const review = rsp.output('review', {
 - **`.details()` on a looked-up row**: Throws `TypeError`; call `.details()` on the output's anchor rows (`source()` or `population()`).
 - **`complete: true` on a plain source**: Throws `TypeError`; use `rsp.coalesce(details.amount.sum(), 0)` for plain sources.
 - **Duplicate relationship names**: Two different lookups between the same two sources collide on the default ID `${from}_${to}` and throw `TypeError` when `output()` or `recipe()` collects them; pass distinct `name` options.
-- **Duplicate `validOn()` or `inMonth()`**: Passing more than one `validOn()` or `inMonth()` in `when` throws `TypeError`; multiple `inRange()` conditions are allowed.
+- **Duplicate `validOn()`, `inMonth()`, or `inPeriod()`**: Passing more than one `validOn()`, or combining/repeating `inMonth()` and `inPeriod()` in `when`, throws `TypeError`; multiple `inRange()` conditions are allowed.
 - **No `on` and no `when`**: Passing `{}` with neither `on` nor `when` throws `TypeError`.
 
 ---

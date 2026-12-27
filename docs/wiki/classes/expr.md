@@ -60,6 +60,7 @@ Nothing is evaluated while writing a recipe; `Expr` builds a typed expression tr
 | [`median`, `percentile`](#ordered-reductions) | `expr.median(*, scale, interpolation="linear", rounding="half_even", where=None)`, `expr.percentile(fraction, *, scale, interpolation="linear", rounding="half_even", where=None)` | Order statistics over `.details()` rows or rows of an earlier [`Output`](output.md). |
 | [`count_distinct`](#count_distinct) | `expr.count_distinct(where=None)` | How many different non-null values there are over `.details()` rows or over rows of an earlier [`Output`](output.md). |
 | [`single`](#single) | `expr.single()` | Read the single value shared by all rows in a summary group (fails if they differ). |
+| `__repr__` | `repr(expr)` | Readable representation of the expression node for debugging. |
 
 ---
 
@@ -119,6 +120,12 @@ expr.round(
 
 A `decimal` [`Expr`](expr.md). Raises `TypeError` if called on a non-decimal expression (including `integer`).
 
+#### Example
+
+```python
+net_total = (lines.quantity * rate.unit_price).round(2, rounding="half_even")
+```
+
 ---
 
 ### `is_in`
@@ -145,6 +152,12 @@ A `boolean` [`Expr`](expr.md).
 - Passing an empty iterable `[]` raises `TypeError`.
 - Internally builds a balanced tree of `|` comparisons so large lists do not exceed JSON nesting depth limits.
 
+#### Example
+
+```python
+is_domestic = orders.country.is_in(["AU", "NZ"])
+```
+
 ---
 
 ### `is_null`
@@ -160,6 +173,13 @@ expr.is_null() -> Expr
 #### Returns
 
 A `boolean` [`Expr`](expr.md) (always `True` or `False`, never `None`).
+
+#### Example
+
+```python
+missing_code = orders.promo_code.is_null()
+has_code = ~orders.promo_code.is_null()
+```
 
 ---
 
@@ -198,6 +218,17 @@ A `text` [`Expr`](expr.md). `None` gives `None`, and so does `part()` when the t
 - A replaced or joined text over 1 MiB fails the run with `TEXT_TOO_LONG`.
 - [Values](../writing/values.md#text) has a runnable example.
 
+#### Example
+
+```python
+clean = orders.code.trim().upper()
+prefix = clean.slice(0, 3)
+segment = orders.sku.part("-", 1)
+normalised = orders.name.replace("_", " ").lower()
+padded_left = orders.seq.to_text().pad_start(6, "0")
+padded_right = prefix.pad_end(6, "X")
+```
+
 ---
 
 ### Regular expressions
@@ -212,11 +243,25 @@ expr.regex_extract(pattern: str, group: int = 0) -> Expr
 expr.regex_replace(pattern: str, replacement: str) -> Expr
 ```
 
+#### Arguments
+
+- **`pattern`** *(required)*: Regular-expression pattern written as a literal `str`.
+- **`group`** *(optional, default `0`)*: Capture group index for `regex_extract` (`0` returns the entire match; `1`, `2`, ... return numbered capture groups).
+- **`replacement`** *(required)*: Literal replacement text for the first match in `regex_replace`.
+
 #### Usage Notes
 
 - `pattern` and `replacement` are literal strings written in the recipe.
 - `regex_match` returns `boolean`; `regex_extract` returns the first match (or capture group `group`) as `text` (or `None` when unmatched); `regex_replace` replaces the first match with literal text.
 - Patterns are validated statically (`INVALID_REGEX` on syntax errors or patterns exceeding size limits).
+
+#### Example
+
+```python
+is_invoice = orders.ref.regex_match(r"^INV-\d{4}$")
+invoice_num = orders.ref.regex_extract(r"^INV-(\d{4})$", group=1)
+redacted = orders.ref.regex_replace(r"^INV-", "REF-")
+```
 
 ---
 
@@ -248,6 +293,14 @@ expr.days_since(earlier: Expr | datetime.date) -> Expr
 - A date outside the years 1 to 9999 fails the run with `DATE_OUT_OF_RANGE`.
 - [Values](../writing/values.md#dates) has a runnable example.
 
+#### Example
+
+```python
+due_date = bills.issued.add_days(bills.terms)
+next_month = bills.issued.add_months(1)
+days_late = bills.paid.days_since(due_date)
+```
+
 ---
 
 ### Timestamps and date parts
@@ -269,11 +322,29 @@ expr.hour(timezone: str | None = None) -> Expr
 expr.truncate(unit: str, timezone: str | None = None) -> Expr
 ```
 
+#### Arguments
+
+- **`seconds`** *(required)*: Whole number of seconds (`int` or `integer` `Expr`) to shift a `timestamp`. Negative values shift earlier.
+- **`earlier`** *(required)*: Earlier `timestamp` `Expr` or offset-aware `datetime.datetime` to subtract from `self`.
+- **`unit`** *(required)*: Truncation unit: `"year"`, `"quarter"`, `"month"`, `"week"`, `"day"` (for `date` or `timestamp`), or `"hour"`, `"minute"`, `"second"` (for `timestamp`).
+- **`timezone`** *(optional, default `None`)*: IANA time zone name (such as `"UTC"` or `"Australia/Sydney"`) or fixed offset (`"±HH:MM"`). Only allowed on `timestamp` expressions (defaults to `"UTC"`); omit on `date` expressions.
+
 #### Usage Notes
 
 - `add_seconds` and `seconds_since` operate on `timestamp` expressions and preserve fractional seconds.
-- `year`, `quarter`, `month`, `week`, `day`, `day_of_week` work on `date` (without `timezone`) or `timestamp` (with optional IANA name or `±HH:MM` `timezone`, defaulting to UTC). `hour` operates on `timestamp` (with optional `timezone`, defaulting to UTC).
-- `truncate(unit, timezone=None)` accepts `"year"`, `"quarter"`, `"month"`, `"week"`, `"day"` (for dates or timestamps) and `"hour"`, `"minute"`, `"second"` (for timestamps).
+- `year`, `quarter`, `month`, `week` (ISO week 1 to 53), `day` (1 to 31), and `day_of_week` (ISO 1=Monday to 7=Sunday) work on `date` (without `timezone`) or `timestamp` (with optional `timezone`, defaulting to UTC). `hour` (0 to 23) operates on `timestamp` (with optional `timezone`, defaulting to UTC).
+- `truncate(unit, timezone=None)` returns the same type (`date` or `timestamp`).
+
+#### Example
+
+```python
+expires_at = events.occurred_at.add_seconds(3600)
+elapsed = events.closed_at.seconds_since(events.occurred_at)
+local_hour = events.occurred_at.hour(timezone="Australia/Sydney")
+iso_week = events.occurred_at.week(timezone="UTC")
+month_start = events.occurred_at.truncate("month", timezone="UTC")
+bill_quarter = bills.issued.quarter()
+```
 
 ---
 
@@ -292,11 +363,26 @@ expr.to_timestamp(timezone: str | None = None) -> Expr
 expr.to_boolean() -> Expr
 ```
 
+#### Arguments
+
+- **`timezone`** *(optional, default `None`)*: IANA time zone name or `±HH:MM` offset. Required when calling `to_date` on a `timestamp` or `to_timestamp` on a `date` or offset-free `text`; omitted otherwise.
+
 #### Usage Notes
 
 - Conversion is explicit. Mixing an `integer` `Expr` and a `decimal` `Expr` in `+`, `-`, `*`, or `divide()` raises `TypeError` with a hint to call `.to_decimal()`.
 - `to_date(timezone=...)` requires an explicit `timezone` when converting a `timestamp`; `to_timestamp(timezone=...)` requires `timezone` when converting a `date` or offset-free text.
 - Invalid runtime conversions (for example, `"abc".to_integer()`) fail the run with `INVALID_CAST`.
+
+#### Example
+
+```python
+label = orders.id.to_text()
+whole = orders.raw_qty.to_integer()
+amount = orders.count.to_decimal() * orders.unit_price
+local_day = events.occurred_at.to_date(timezone="UTC")
+start_utc = bills.issued.to_timestamp(timezone="UTC")
+flag = orders.raw_flag.to_boolean()
+```
 
 ---
 
@@ -327,6 +413,17 @@ An [`Expr`](expr.md) in the parent (or summary group) scope.
 - On `.details()` rows, `expr` and `where` may only read fields of the detail source itself (not lookups or nested totals).
 - When summarizing an earlier `Output`, summing a column that came purely from a lookup (repeated across rows) raises `TypeError` to prevent double-counting; use [`.single()`](#single) or multiply by a row-owned quantity first.
 
+#### Example
+
+```python
+summary = rsp.output("by_customer", one_row_per=review.customer, columns={
+    "billed_total": review.billed.sum(),
+    "matched_billed": review.billed.sum(where=rsp.status(review) == "matched"),
+    "min_billed": review.billed.min(),
+    "max_billed": review.billed.max(),
+})
+```
+
 ---
 
 ### `average`
@@ -355,6 +452,12 @@ A `decimal` [`Expr`](expr.md) in the parent (or summary group) scope.
 - Rows without a value are left out of the sum and the count. With no values the average is `None`.
 - It requires a numeric expression, and a value that came from a lookup raises `TypeError` in a summary, as `.sum()` does.
 
+#### Example
+
+```python
+avg_charge = review.billed.average(scale=2, rounding="half_even", where=rsp.status(review) == "matched")
+```
+
 ---
 
 ### Ordered reductions
@@ -382,11 +485,28 @@ expr.percentile(
 ) -> Expr
 ```
 
+#### Arguments
+
+- **`fraction`** *(required for `percentile`)*: Quantile between `0` and `1` inclusive, passed as a `Decimal` or decimal `str` (for example, `Decimal("0.95")` or `"0.95"`).
+- **`scale`** *(keyword-only, required)*: Decimal places (`0` to `38`) for the rounded result.
+- **`interpolation`** *(keyword-only, optional, default `"linear"`)*: Rank interpolation rule: `"linear"`, `"lower"`, or `"higher"`.
+- **`rounding`** *(keyword-only, optional, default `"half_even"`)*: Rounding mode (`"half_even"`, `"toward_zero"`, `"ceiling"`, or `"away_from_zero"`).
+- **`where`** *(keyword-only, optional, default `None`)*: Boolean `Expr` picking which detail or upstream output rows enter this measure.
+
 #### Usage Notes
 
 - `fraction` is between `0` and `1` (inclusive). `median` uses `0.5`.
 - `interpolation` is `"linear"` (default), `"lower"`, or `"higher"`.
 - Returns a `decimal` `Expr` rounded to `scale` places using `rounding`, or `None` if there are no non-null values.
+
+#### Example
+
+```python
+stats = rsp.output("stats", one_row_per=review.customer, columns={
+    "median_billed": review.billed.median(scale=2),
+    "p95_billed": review.billed.percentile("0.95", scale=2, interpolation="higher"),
+})
+```
 
 ---
 
@@ -400,6 +520,10 @@ How many different values there are over `.details()` rows or over the rows of a
 expr.count_distinct(where: Expr | None = None) -> Expr
 ```
 
+#### Arguments
+
+- **`where`** *(optional, default `None`)*: Boolean `Expr` picking which detail or upstream output rows count toward this distinct count.
+
 #### Returns
 
 An `integer` [`Expr`](expr.md). No rows give `0`.
@@ -408,6 +532,12 @@ An `integer` [`Expr`](expr.md). No rows give `0`.
 
 - A null is not counted. Decimals that differ only in trailing zeros, such as `10.5` and `10.50`, are one value.
 - It works on any type, and on a value that came from a lookup.
+
+#### Example
+
+```python
+distinct_skus = review.sku.count_distinct(where=rsp.status(review) == "matched")
+```
 
 ---
 
@@ -430,6 +560,15 @@ An [`Expr`](expr.md) in the summary group scope. At run time, if two rows in the
 - Works on columns of an earlier [`Output`](output.md) being summarized, not on `.details()` rows (use `.min()` or `.max()` on detail rows).
 - Use `.single()` for looked-up context columns (such as a customer's region or a contract rate) that should not be summed across lines.
 
+#### Example
+
+```python
+by_customer = rsp.output("by_customer", one_row_per=review.customer, columns={
+    "region": review.region.single(),
+    "total_billed": review.billed.sum(),
+})
+```
+
 ---
 
 ## Companion Functions
@@ -445,7 +584,7 @@ These top-level `iresiphi` functions also produce `Expr` values:
 | `rsp.count(what, where=None)` | Count `.details()` rows, `Output` rows, or non-null values of an `Expr`. | [Values](../writing/values.md#count) |
 | `rsp.status(rows=None)` | Row resolution status (`"matched"`, `"unmatched"`, `"ambiguous"`, `"duplicate"`, `"unresolved"`). | [Outputs](../writing/outputs.md#status) |
 | `rsp.graduated(quantity, *, lower, upper, rate, bounds, scale, rounding="half_even")` | Evaluate marginal charges across bands of a looked-up `.details()` tier schedule. | [Populations and Shares](../writing/populations-and-shares.md#other-calendars-and-graduated-charges) |
-| `rsp.allocate(quantity, *, by, scale, residual, ...)` | Share a looked-up quantity across population rows with exact conservation. | [Populations and Shares](../writing/populations-and-shares.md#allocate) |
+| `rsp.allocate(quantity, *, by, scale, residual, among=None, null_weight=None, unallocated=None)` | Share a looked-up quantity across population rows with exact conservation. | [Populations and Shares](../writing/populations-and-shares.md#allocate) |
 
 ---
 

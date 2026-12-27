@@ -80,5 +80,6 @@ Ticket 2 depends on ticket 1.
 
 ## Amendments (current implementation)
 
+- **SQLite pushdown removed.** SQLite anchor eligibility pushdown was later removed so SQLite always reads whole ordinary rowid tables into the local columnar executor (`adapter_capabilities` reports `"pushdown": false`; see [sqlite.md](../sqlite.md)).
 - **Additional SQLite settings and types.** SQLite bindings now also accept `timezone` (for `timestamp` columns stored as `TEXT`) (`src/adapters/bindings.rs`).
-- **Pushdown disqualifiers and PostgreSQL.** Sources with `unique` checks and predicates or identities involving `timestamp` also stay local (`src/placement.rs`). Experimental `postgres` bindings now also execute pushed `anchor_eligibility_filter` predicates under the same rules (`src/adapters/postgres.rs`).
+- **Remote database pushdown.** Experimental `postgres` bindings execute pushed `anchor_eligibility_filter` predicates under the same rules (`src/placement.rs`, `src/adapters/postgres.rs`), and `placement.rs` also plans eligibility pushdown for `snowflake` (though `snowflake.rs` still reads full projections at runtime). Sources with `unique` checks and predicates or identities involving `timestamp` stay local.

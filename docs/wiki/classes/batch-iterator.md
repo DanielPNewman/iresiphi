@@ -27,6 +27,14 @@ iter(batch_iterator) -> BatchIterator
 
 Returns `batch_iterator` itself, allowing direct use in `for` loops and comprehensions.
 
+#### Example
+
+```python
+with iresiphi.run(recipe, bindings, policy) as result:
+    for batch in iter(result.batches("totals", rows=100)):
+        print("batch rows:", len(batch))
+```
+
 ---
 
 ### `__next__`

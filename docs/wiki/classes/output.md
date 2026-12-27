@@ -24,13 +24,39 @@ iresiphi.output(
 ) -> Output
 ```
 
+#### Arguments for `rsp.output`
+
+- **`id`** *(required)*: Unique table name across the recipe.
+- **`one_row_per`** *(keyword-only, required)*: Anchor record, population, `.details()`, upstream column(s) to group by, or `[]` for a grand total (see table below).
+- **`columns`** *(keyword-only, required)*: Mapping of column names to `Expr` or constant values.
+- **`eligible`** *(keyword-only, optional, default `None`)*: Pre-lookup boolean predicate over the anchor's own fields. Refuses totals in every case (`UNSUPPORTED_OPERATION`). Not allowed on summaries or populations.
+- **`filter`** *(keyword-only, optional, default `None`)*: Post-lookup boolean predicate filtering finished rows (may reference `rsp.status()` and measures).
+- **`include`** *(keyword-only, optional, default `()`)*: Related `lookup()` handle(s) not referenced in `columns` that should still be matched and recorded in evidence. Not allowed on summaries.
+
 | `one_row_per` Value | What the `Output` Produces |
 | --- | --- |
 | A [`source()`](../writing/records-and-sources.md#source), [`population()`](../writing/populations-and-shares.md#population), or [`.details()`](record.md#details) handle | One row per source, population, or detail record. |
 | One column `Expr` of an earlier `Output`, or a sequence of them (`[lines.customer]`) | A grouped summary table with one row per distinct combination of those key columns (which appear first in the table). |
 | `[]` | A grand-total summary table with a single row across all rows of the summarized `Output`. |
 
-Every output table automatically includes system columns `_status` and `_reason` after the declared columns.
+Every output table automatically includes system columns `_status` and `_reason` after the declared columns (and `_parent` on detail outputs).
+
+You can also create an `Output` by stacking or windowing earlier outputs:
+
+```python
+iresiphi.stack(id: str, outputs: Sequence[Output]) -> Output
+iresiphi.window(id: str, *, over: Output, columns: Mapping[str, Mapping[str, Any]]) -> Output
+```
+
+- **`stack(id, outputs)`**: Concatenates two or more source- or population-anchored outputs with identical column names and types (for example, `all_lines = rsp.stack("all_lines", [supplier_a, supplier_b])`).
+- **`window(id, *, over, columns)`**: Adds partitioned window columns to an earlier output `over`. Each column spec in `columns` takes `function` (`"row_number"`, `"rank"`, `"dense_rank"`, `"lag"`, `"lead"`, `"running_sum"`, `"running_min"`, `"running_max"`, `"running_count"`), `order_by` (list of `{"field": str, "descending": bool = False}`), optional `partition_by` (list of column names), optional `value` (column name for `lag`/`lead`/`running_*`), and optional `offset` (positive integer for `lag`/`lead`, default `1`).
+
+```python
+ranked = rsp.window("ranked", over=review, columns={
+    "row_num": {"function": "row_number", "partition_by": ["customer"], "order_by": [{"field": "billed", "descending": True}]},
+    "prev_billed": {"function": "lag", "partition_by": ["customer"], "order_by": [{"field": "id"}], "value": "billed", "offset": 1},
+})
+```
 
 ---
 

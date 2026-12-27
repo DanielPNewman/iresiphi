@@ -18,10 +18,10 @@ features extended the original text):
 - [decision-13.md](decision-13.md): Admission limits, cancellation, and atomic bundle delivery.
 - [decision-14.md](decision-14.md): Distribution scope and 0.1.0 superseding resolution.
 - [slice-2.md](slice-2.md): Explicit populations, allocation, and Node bindings.
-- [slice-3.md](slice-3.md) and [slice-4.md](slice-4.md): SQLite sources, source placement, and co-located lookup reduction.
-- [slice-5.md](slice-5.md): Lookup key transfer to database targets.
+- [slice-3.md](slice-3.md) and [slice-4.md](slice-4.md): SQLite sources (SQLite filter pushdown and co-located lookup reduction were later removed; see amendments).
+- [slice-5.md](slice-5.md): Lookup key transfer to remote database targets (PostgreSQL; SQLite key transfers were later removed).
 - [slice-6.md](slice-6.md): Default evidence level (`problems`), `full`, and `full_compact`.
-- [slice-7.md](slice-7.md): Deferred pipelines, streaming, spilling, and derived population members.
+- [slice-7.md](slice-7.md): Deferred pipelines, streamed bundle delivery, derived population members, and columnar in-memory source storage (replacing earlier source streaming and spilling).
 
 ## Historical planning artifacts
 

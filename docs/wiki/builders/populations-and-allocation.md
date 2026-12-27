@@ -93,6 +93,26 @@ iresiphi.build.period_set(
 
 A period set `dict` ready for [`population`](#population).
 
+### Example
+
+```python
+from iresiphi import build as b
+
+# Quarterly calendar with explicit period values
+quarters = b.period_set("quarter", values=["2026-Q1", "2026-Q2"], calendar="quarter")
+
+# Weekly calendar starting Monday, reading periods from a source
+weeks = b.period_set("week", from_=("calendar", "week_start"), calendar={"week": {"start": "monday"}})
+
+# Custom calendar with half-open date bounds [start, end)
+fiscal = b.period_set(
+    "period",
+    from_=("fiscal_calendar", "code"),
+    calendar="custom",
+    boundaries=("start_date", "end_date"),
+)
+```
+
 ### See Also
 
 - [`months`](#months) · [`population`](#population) · [`period_match`](relationships.md#period_match)

@@ -324,6 +324,12 @@ Expr.to_date(self, timezone=None)
 Expr.to_boolean(self)
 ```
 
+| Argument | Meaning |
+| --- | --- |
+| `timezone` | IANA time zone name (such as `"UTC"` or `"Australia/Sydney"`) or `±HH:MM` offset. Required when calling `.to_date()` on a `timestamp`; omit on other types. |
+
+For converting dates or text into timestamps, see [`to_timestamp`](#timestamps-and-regular-expressions) below.
+
 ```python
 show(id=lines.id, code=lines.code.to_integer(), paid=rsp.constant("paid ") == lines.sku)
 ```
@@ -489,6 +495,10 @@ in trailing zeros, such as `10.5` and `10.50`, are one value.
 Expr.count_distinct(self, where=None)
 ```
 
+| Argument | Meaning |
+| --- | --- |
+| `where` | Optional boolean condition picking which detail or upstream output rows enter the distinct count. |
+
 ```python
 total(codes=paid.code.count_distinct(), ids=paid.id.count_distinct())
 ```
@@ -559,6 +569,64 @@ Expr.regex_extract(self, pattern, group=0)
 Expr.regex_replace(self, pattern, replacement)
 ```
 
+| Argument | Meaning |
+| --- | --- |
+| `seconds` | Whole number of seconds (`int` or `integer` `Expr`) to shift a `timestamp`. Negative shifts earlier. |
+| `earlier` | Earlier `timestamp` `Expr` or offset-aware `datetime.datetime` to subtract from `self`. |
+| `timezone` | IANA zone name (such as `"UTC"` or `"Australia/Sydney"`) or fixed `±HH:MM` offset. Optional (default UTC) for timestamp part extractors and `truncate`; required for `to_timestamp` on a `date` or offset-free text; omitted on `date` expressions. |
+| `unit` | `"year"`, `"quarter"`, `"month"`, `"week"`, `"day"` (dates or timestamps), or `"hour"`, `"minute"`, `"second"` (timestamps). |
+| `pattern` | Literal regular-expression pattern string. |
+| `group` | Capture group index for `regex_extract` (default `0` for the whole match). |
+| `replacement` | Literal replacement text for the first match in `regex_replace`. |
+
+`events.csv`:
+
+```csv events.csv
+id,at,ref
+1,2026-06-15T14:30:00Z,INV-0042
+2,2026-06-15T16:00:00Z,NOTE-99
+```
+
+```python
+class Event(rsp.Record, identity="id"):
+    id = rsp.text()
+    at = rsp.timestamp()
+    ref = rsp.text()
+
+
+events = rsp.source("events", Event)
+event_out = rsp.output("event_review", one_row_per=events, columns={
+    "id": events.id,
+    "later": events.at.add_seconds(3600),
+    "elapsed": events.at.add_seconds(90).seconds_since(events.at),
+    "parts": rsp.join_text([
+        events.at.year("UTC").to_text(),
+        events.at.quarter("UTC").to_text(),
+        events.at.month("UTC").to_text(),
+        events.at.week("UTC").to_text(),
+        events.at.day("UTC").to_text(),
+        events.at.day_of_week("UTC").to_text(),
+        events.at.hour("UTC").to_text(),
+    ], "-"),
+    "day_start": events.at.truncate("day", "UTC"),
+    "as_ts": events.at.to_date("UTC").to_timestamp("UTC"),
+    "is_inv": events.ref.regex_match(r"^INV-\d+$"),
+    "num": events.ref.regex_extract(r"^INV-(\d+)$", group=1),
+    "rel": events.ref.regex_replace(r"^INV-", "REF-"),
+})
+with rsp.run(rsp.recipe("Events", event_out), {"events": rsp.csv("events.csv")}) as result:
+    for row in result.rows("event_review"):
+        print(
+            row["id"], row["later"], row["elapsed"], row["parts"],
+            row["day_start"], row["as_ts"], row["is_inv"], row["num"], row["rel"],
+        )
+```
+
+```text
+1 2026-06-15T15:30:00Z 90 2026-2-6-25-15-1-14 2026-06-15T00:00:00Z 2026-06-15T00:00:00Z True 0042 REF-0042
+2 2026-06-15T17:00:00Z 90 2026-2-6-25-15-1-16 2026-06-15T00:00:00Z 2026-06-15T00:00:00Z False None NOTE-99
+```
+
 ---
 
 ## Ordered reductions
@@ -571,6 +639,57 @@ Include that earlier output in the recipe before the window output.
 Expr.median(self, *, scale, interpolation="linear", rounding="half_even", where=None)
 Expr.percentile(self, fraction, *, scale, interpolation="linear", rounding="half_even", where=None)
 rsp.window(id, *, over, columns)
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `fraction` | Quantile between `0` and `1` inclusive (`Decimal` or decimal `str`, such as `"0.75"`). |
+| `scale` | Decimal places (`0` to `38`) for the rounded result. |
+| `interpolation` | `"linear"` (default), `"lower"`, or `"higher"`. |
+| `rounding` | `"half_even"` (default), `"toward_zero"`, `"ceiling"`, or `"away_from_zero"`. |
+| `where` | Optional boolean condition picking which detail or upstream rows enter the calculation. |
+| `id`, `over`, `columns` | For `rsp.window`: output name, upstream `Output`, and mapping of window column names to dicts with `function` (`"row_number"`, `"rank"`, `"dense_rank"`, `"lag"`, `"lead"`, `"running_sum"`, `"running_min"`, `"running_max"`, `"running_count"`), `order_by` (list of `{"field": str, "descending": bool = False}`), optional `partition_by`, `value`, and `offset` (default `1`). |
+
+`scores.csv`:
+
+```csv scores.csv
+id,grp,amount
+1,A,10.00
+2,A,20.00
+3,A,40.00
+```
+
+```python
+class Score(rsp.Record, identity="id"):
+    id = rsp.text()
+    grp = rsp.text()
+    amount = rsp.decimal()
+
+
+scores = rsp.source("scores", Score)
+base = rsp.output("base", one_row_per=scores, columns={
+    "id": scores.id, "grp": scores.grp, "amount": scores.amount,
+})
+stats = rsp.output("stats", one_row_per=base.grp, columns={
+    "med": base.amount.median(scale=2),
+    "p75": base.amount.percentile("0.75", scale=2),
+})
+ranked = rsp.window("ranked", over=base, columns={
+    "n": {"function": "row_number", "partition_by": ["grp"], "order_by": [{"field": "amount"}]},
+    "running": {"function": "running_sum", "partition_by": ["grp"], "order_by": [{"field": "amount"}], "value": "amount"},
+})
+with rsp.run(rsp.recipe("Scores", [base, stats, ranked]), {"scores": rsp.csv("scores.csv")}) as result:
+    for row in result.rows("stats"):
+        print("stats", row["grp"], row["med"], row["p75"])
+    for row in result.rows("ranked"):
+        print("ranked", row["id"], row["n"], row["running"])
+```
+
+```text
+stats A 20.00 30.00
+ranked 1 1 10.00
+ranked 2 2 30.00
+ranked 3 3 70.00
 ```
 
 ---

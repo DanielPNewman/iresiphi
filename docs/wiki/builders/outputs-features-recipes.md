@@ -135,7 +135,7 @@ iresiphi.build.output(
 - **`id`** *(required)*: Unique output table name across the recipe. Used when reading results via [`RunResult.batch(id)`](../classes/run-result.md#batch) or [`read_bundle`](../functions/README.md#read_bundle).
 - **`anchor`** *(required)*: ID of the [`source`](sources-and-schema.md#source) or [`population`](populations-and-allocation.md#population) defining one row's starting grain, or of an earlier output whose finished rows this one [summarises](#summarise-another-output).
 - **`columns`** *(required)*: Sequence of [`column()`](#column) dicts.
-- **`eligibility`** *(optional, default `None`)*: Boolean expression evaluated on the anchor source *before* joins to select the eligible anchor population. On SQLite bindings with `placement="prefer_source"` or `"require_source"`, eligibility filters can execute directly at the source (see [SQLite guide](../../sqlite.md)). Not allowed on population-anchored outputs (use `population(..., filter=...)` instead).
+- **`eligibility`** *(optional, default `None`)*: Boolean expression evaluated on the anchor source *before* joins to select the eligible anchor population. On PostgreSQL (and planned on Snowflake) bindings with `placement="prefer_source"` or `"require_source"`, eligibility filters can target the source. Totals and detail aggregates are refused in `eligibility` in every case (`UNSUPPORTED_OPERATION`). Not allowed on population-anchored outputs (use `population(..., filter=...)` instead).
 - **`filter`** *(optional, default `None`)*: Boolean post-lookup row filter expression.
 - **`detail`** *(optional, default `False`)*: If `True`, marks this output as a detail-grain table (preserving finer-grained records linked to parent records, checking `ORPHAN_DETAIL` / `DETAIL_MULTIPLE_PARENTS`). Not allowed on population-anchored outputs.
 - **`group_by`** *(optional, default `()`)*: Sequence of column names (declared in `columns`) to group rows by. When non-empty, the output becomes a grouped summary table; combine with `aggregates`. Not allowed on population-anchored outputs.
@@ -152,8 +152,14 @@ iresiphi.build.output(
 - **`stack`** *(optional, default `()`)*: IDs of earlier outputs whose rows follow the anchor's. See [Stack outputs](#stack-outputs).
 - **`complete`** *(optional, default `()`)*: For population-anchored outputs only: sequence of `one_to_many` relationship IDs from the anchor population declared complete, so members with zero joined records yield `0` for `sum` instead of `None`.
 - **`allocations`** *(optional, default `()`)*: For population-anchored outputs only: sequence of [`allocation()`](populations-and-allocation.md#allocation) dicts.
-- **`windows`** *(keyword-only, optional, default `()`)*: Sequence of partitioned window column declarations (`row_number`, `rank`, `dense_rank`, `lag`, `lead`, `running_sum`, `running_min`, `running_max`, `running_count`) computed over an earlier output anchored by `anchor`.
-- **`graduated`** *(keyword-only, optional, default `()`)*: Sequence of graduated marginal-pricing column declarations evaluating a quantity across a matched `one_to_many` tier schedule.
+- **`windows`** *(keyword-only, optional, default `()`)*: Sequence of partitioned window column dicts computed over an earlier output anchored by `anchor`. Each dict has:
+  - `name` (`str`, *required*): Output window column name.
+  - `function` (`str`, *required*): `"row_number"`, `"rank"`, `"dense_rank"`, `"lag"`, `"lead"`, `"running_sum"`, `"running_min"`, `"running_max"`, or `"running_count"`.
+  - `partition_by` (`list[str]`, *optional*): Column names partitioning the window.
+  - `order_by` (`list[dict]`, *required*): Sequence of `{"field": str, "descending": bool = False}` ordering keys.
+  - `value` (`str`, *optional*): Column name read by `lag`, `lead`, and `running_*`.
+  - `offset` (`int`, *optional*, default `1`): Positive integer row offset for `lag` and `lead`.
+- **`graduated`** *(keyword-only, optional, default `()`)*: Sequence of graduated marginal-pricing column dicts evaluating a quantity across a matched `one_to_many` tier schedule. Each dict has `name` (`str`), `quantity` (expression dict), `relationship` (`str`), `lower` (`str`), `upper` (`str`), `rate` (`str`), `bounds` (`"half_open"`, `"inclusive"`, `"upper_inclusive"`, or `"exclusive"`), `scale` (`int`, `0..=38`), and optional `rounding` (`"half_even"` default, `"toward_zero"`, `"ceiling"`, `"away_from_zero"`).
 
 ### Returns
 
@@ -179,6 +185,49 @@ open_orders = b.output(
         b.column("area", b.ref("customers", "SalesArea", path=["order_customer"])),
     ],
     eligibility=b.ref("orders", "open"),
+)
+
+# 1b. Window output over an earlier output
+ranked_orders = b.output(
+    id="ranked_orders",
+    anchor="open_orders",
+    columns=[
+        b.column("order_no", b.ref("open_orders", "order_no")),
+        b.column("net", b.ref("open_orders", "net")),
+    ],
+    windows=[
+        {
+            "name": "rank_in_area",
+            "function": "rank",
+            "partition_by": ["area"],
+            "order_by": [{"field": "net", "descending": True}],
+        },
+        {
+            "name": "running_net",
+            "function": "running_sum",
+            "partition_by": ["area"],
+            "order_by": [{"field": "order_no"}],
+            "value": "net",
+        },
+    ],
+)
+
+# 1c. Graduated pricing column on an anchor output
+tiered_billing = b.output(
+    id="tiered_billing",
+    anchor="usage",
+    columns=[b.column("account", b.ref("usage", "account"))],
+    graduated=[{
+        "name": "charge",
+        "quantity": b.ref("usage", "units"),
+        "relationship": "usage_tiers",
+        "lower": "min_units",
+        "upper": "max_units",
+        "rate": "unit_rate",
+        "bounds": "half_open",
+        "scale": 2,
+        "rounding": "half_even",
+    }],
 )
 
 # 2. Grouped summary output by currency

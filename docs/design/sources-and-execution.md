@@ -11,7 +11,7 @@ Any pair of supported source adapters should be composable through the same plan
 > SQLite, experimental Parquet/Arrow/PostgreSQL/Snowflake/cloud adapters, the placement
 > planner, and the local Rust executor are now implemented. See the
 > [code map](../code-map.md), the [preview guide](../preview.md), and
-> [SQLite sources and placement](../sqlite.md) for current behavior.
+> [SQLite sources](../sqlite.md) for current behavior.
 
 ## Separate four concerns
 

@@ -61,5 +61,5 @@ Transfers of anything but keys. Transfers to a source that is not SQLite, or out
 
 ## Amendments (current implementation)
 
-- **PostgreSQL targets.** Experimental `postgres` bindings now also accept `transfers: "keys"` (`relationship_target_key_transfer`) under the same key and target conditions (`src/placement.rs`, `src/adapters/postgres.rs`).
-- **Additional disqualifiers.** As in [slice 4](slice-4.md), `range_keys`, calculated keys, `timestamp` keys or target identities, and target `unique` checks keep the target local.
+- **PostgreSQL only (SQLite key transfers removed).** SQLite key transfers were later removed so SQLite always reads whole tables into the local columnar executor ([sqlite.md](../sqlite.md)). Experimental `postgres` bindings are now the only targets that accept `transfers: "keys"` (`relationship_target_key_transfer`) under the same key and target conditions (`src/placement.rs`, `src/adapters/postgres.rs`).
+- **Additional disqualifiers.** Relationships with `range_keys`, calculated keys, `timestamp` keys or target identities, or target `unique` checks stay local.

@@ -34,6 +34,12 @@ Returns `{"op": "add_days", "expr": expr, "days": days}`, a `date`.
 `days` is an `int64` expression, so it can be a literal, a field or a looked-up value such
 as payment terms. A negative number gives an earlier date.
 
+```python
+from iresiphi import build as b
+
+due = b.add_days(b.ref("bills", "issued"), b.ref("bills", "terms"))
+```
+
 ---
 
 ## `add_months`
@@ -48,6 +54,10 @@ The day of the month stays the same. A month too short to have that day gives it
 day: a month after 31 January is 28 February, or 29 February in a leap year. Two steps of
 one month can therefore differ from one step of two: 31 January gives 28 March in two
 steps, and 31 March in one.
+
+```python
+next_month = b.add_months(b.ref("bills", "issued"), b.lit(1))
+```
 
 ---
 
@@ -65,6 +75,10 @@ when `end` is first.
 The days belong to a record when either date does, so the days from a looked-up due date
 to a record's own payment date can be added up. Days between two looked-up dates repeat on
 every record that finds them, and a sum of them is refused with `GRAIN_VIOLATION`.
+
+```python
+days_late = b.days_between(due, b.ref("bills", "paid"))
+```
 
 ---
 
@@ -85,10 +99,26 @@ iresiphi.build.hour(expr: dict, timezone: str | None = None) -> dict
 iresiphi.build.truncate(expr: dict, unit: str, timezone: str | None = None) -> dict
 ```
 
+| Argument | Meaning |
+| --- | --- |
+| `expr`, `start`, `end` | `date`, `timestamp`, or `string` expression matching the operation. |
+| `seconds` | `int64` expression for `add_seconds` (negative shifts earlier). |
+| `timezone` | IANA zone name (such as `"UTC"` or `"Australia/Sydney"`) or fixed `±HH:MM` offset. Required for `to_date` and `to_timestamp`; optional (default UTC) for part extractors and `truncate` on `timestamp` expressions; omitted on `date` expressions. |
+| `unit` | `"year"`, `"quarter"`, `"month"`, `"week"`, `"day"` (dates or timestamps), or `"hour"`, `"minute"`, `"second"` (timestamps). |
+
 - `add_seconds` shifts a `timestamp` by an `int64` number of seconds, preserving fractional seconds. `seconds_between` returns whole seconds (`int64`) that `end` is after `start`.
-- `to_date(expr, timezone)` converts a `timestamp` to a calendar `date` in `timezone` (an IANA zone name such as `"Australia/Sydney"` or a fixed `±HH:MM` offset). `to_timestamp(expr, timezone)` converts a `date` or offset-free `string` to a UTC `timestamp`.
+- `to_date(expr, timezone)` converts a `timestamp` to a calendar `date` in `timezone`. `to_timestamp(expr, timezone)` converts a `date` or offset-free `string` to a UTC `timestamp`.
 - `year`, `quarter`, `month`, `week`, `day`, and `day_of_week` accept a `date` (without `timezone`) or a `timestamp` (with optional `timezone`, defaulting to UTC). `hour` operates on a `timestamp` (with optional `timezone`, defaulting to UTC).
-- `truncate(expr, unit, timezone=None)` accepts `"year"`, `"quarter"`, `"month"`, `"week"`, `"day"` (for dates or timestamps) and `"hour"`, `"minute"`, `"second"` (for timestamps).
+- `truncate(expr, unit, timezone=None)` returns the same type truncated to `unit`.
+
+```python
+plus_1h = b.add_seconds(b.ref("events", "at"), b.lit(3600))
+elapsed = b.seconds_between(b.ref("events", "start_at"), b.ref("events", "end_at"))
+local_day = b.to_date(b.ref("events", "at"), "Australia/Sydney")
+start_ts = b.to_timestamp(b.ref("bills", "issued"), "UTC")
+local_hour = b.hour(b.ref("events", "at"), timezone="Australia/Sydney")
+month_start = b.truncate(b.ref("events", "at"), "month", timezone="UTC")
+```
 
 ---
 

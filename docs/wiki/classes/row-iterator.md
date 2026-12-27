@@ -27,6 +27,14 @@ iter(row_iterator) -> RowIterator
 
 Returns `row_iterator` itself, allowing direct use in `for` loops, comprehensions, and `list(result.rows("totals"))`.
 
+#### Example
+
+```python
+with iresiphi.run(recipe, files) as result:
+    all_rows = list(iter(result.rows("totals")))
+    print("row count:", len(all_rows))
+```
+
 ---
 
 ### `__next__`

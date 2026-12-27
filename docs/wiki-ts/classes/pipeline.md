@@ -31,6 +31,16 @@ new rsp.Pipeline(
 - Snapshots `recipe` (`new Recipe(recipe.toJson())`) and deep-copies `bindings` and `policy` at construction time, so later mutations or calling `recipe.close()` do not affect the `Pipeline`.
 - Prefer [`rsp.plan(recipe, bindings, policy)`](../functions/README.md#plan) as a concise factory helper.
 
+#### Example
+
+```ts
+const pipeline = new rsp.Pipeline(
+  recipe,
+  {orders: rsp.csv('orders.csv')},
+  {evidence: 'problems'},
+);
+```
+
 ---
 
 ## Methods
@@ -59,7 +69,23 @@ Synchronously returns the same bound explanation object as `recipe.explain(bindi
 pipeline.collect(settings?: {signal?: AbortSignal}): Promise<Run>
 ```
 
+#### Arguments
+
+- **`settings.signal`** *(optional)*: Standard Web/Node `AbortSignal` for cooperative cancellation.
+
 Executes the pipeline on a napi-rs worker thread and resolves to an in-memory [`Run`](run.md). Rejects with [`IresiphiError`](iresiphi-error.md) on failure or abort (with `error.report` holding the [`Run`](run.md)).
+
+#### Example
+
+```ts
+const controller = new AbortController();
+const result = await pipeline.collect({signal: controller.signal});
+try {
+  for (const row of result.rows('totals')) console.log(row);
+} finally {
+  result.close();
+}
+```
 
 ---
 
@@ -72,7 +98,26 @@ pipeline.run(
 ): Promise<Run>
 ```
 
-Executes the pipeline and atomically writes a committed directory bundle to the **new** directory path `destination` (`bundleFormat` defaults to `'csv'`). Resolves to a [`Run`](run.md) holding the manifest, status, and diagnostics (read the bundle's tables with [`await rsp.readBundle(destination)`](../functions/README.md#readbundle)).
+#### Arguments
+
+- **`destination`** *(required)*: Path to a **new** directory (must not exist yet; must lie under `allowed_output_roots` when the policy lists roots).
+- **`settings.signal`** *(optional)*: `AbortSignal` for cooperative cancellation.
+- **`settings.bundleFormat`** *(optional, default `'csv'`)*: Table format (`'csv'`, `'parquet'`, or `'arrow'`).
+
+Executes the pipeline and atomically writes a committed directory bundle to `destination`. Resolves to a [`Run`](run.md) holding the manifest, status, and diagnostics (read the bundle's tables with [`await rsp.readBundle(destination)`](../functions/README.md#readbundle)).
+
+#### Example
+
+```ts
+const bundleRun = await pipeline.run('/tmp/order-bundle', {bundleFormat: 'parquet'});
+try {
+  console.log(bundleRun.status, bundleRun.runId);
+} finally {
+  bundleRun.close();
+}
+const tables = await rsp.readBundle('/tmp/order-bundle');
+console.log(tables.totals);
+```
 
 ---
 

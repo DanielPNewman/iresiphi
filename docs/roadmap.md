@@ -110,7 +110,7 @@ Parquet and Arrow tables first, which also admits Polars and pandas data. A data
 
 **Done when** the same recipe gives the same result from CSV, Parquet and a dataframe.
 
-**Result.** Local Parquet (`parquet`), Arrow IPC (`arrow`), Python tables and dataframes (`arrow_table`), PostgreSQL over TCP or a local socket (`postgres`, with anchor eligibility pushdown and lookup key transfer), Snowflake table projections (`snowflake`, [snowflake.md](snowflake.md)), and files in cloud object storage are now implemented as experimental sources. `azure_sql`, `mssql`, and `onelake` exist as unwired `Adapter` stubs returning `UNSUPPORTED_CAPABILITY`. See the [support matrix](support.md#sources) for their current limits and check coverage.
+**Result.** Local Parquet (`parquet`), Arrow IPC (`arrow`), Python tables and dataframes (`arrow_table`), PostgreSQL over TCP or a local socket (`postgres`, with anchor eligibility pushdown and lookup key transfer), Snowflake table projections (`snowflake`, [snowflake.md](snowflake.md)), and files in cloud object storage are now implemented as experimental sources. See the [support matrix](support.md#sources) for their current limits and check coverage.
 
 ## Deferred
 

@@ -4,9 +4,10 @@ Recorded 2026-12-22. These are observations of a few runs on one shared developm
 machine, not benchmarks and not promises about any other machine.
 
 A run used to hold a SQLite file up to three times: the bytes it read, SQLite's own copy
-and one more copy for each later read of a streamed source. It now holds one image, which
-every connection reads in place. "Before" is commit `6c3e661`, "after" is that commit with
-this change.
+and one more copy for each later read of a streamed source. At this commit (`6c3e661`), the
+change held one image read in place by every connection. (A later columnar rewrite removed
+source streaming and second reads altogether; see [slice 7](../spec/slice-7.md#sources-held-by-column).)
+"Before" is commit `6c3e661`, "after" is that commit with this change.
 
 ## Results
 

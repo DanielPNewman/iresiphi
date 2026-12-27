@@ -45,9 +45,17 @@ files = {
     "orders_log": rsp.ndjson("orders.ndjson"),
     "rates": rsp.csv("rates.csv", null_tokens=["NULL", "\\N"]),
     "enrichment": rsp.xlsx("enrichment.xlsx", sheet="Review"),
-    "orders": rsp.sqlite("sales.sqlite", table="orders"),
+    "first_tab": rsp.xlsx("enrichment.xlsx", sheet=1, header_row=2),
+    "named_tbl": rsp.xlsx(
+        "enrichment.xlsx",
+        range="Orders",
+        decimal_quantization={"amount": {"scale": 2, "rounding": "half_even"}},
+        excel_dates=["booked"],
+    ),
+    "orders": rsp.sqlite("sales.sqlite", table="orders", timezone="UTC"),
     "invoices": rsp.csv("invoices.csv", date_format="DD/MM/YYYY",
                         number_format={"thousands": ",", "symbol": "$"},
+                        delimiter=";", quote='"', encoding="windows-1252",
                         header_row=4, leave_out={"Invoice": "Total"}),
     "sales": rsp.csv(["sales-01.csv", "sales-02.csv"]),
 }
@@ -73,17 +81,41 @@ iresiphi.postgres(socket, *, database, user, table, schema="public", timezone=No
 iresiphi.snowflake(config, *, profile, database, table, schema="PUBLIC")
 ```
 
-- **`parquet(path, ...)`** and **`arrow(path, ...)`**: Read Parquet or Arrow IPC files/streams using flat column projections matched by name. `date_format`, `timestamp_format` and `number_format` apply to fields stored as text. `timezone` is required for a timestamp column stored without one. Nested values and floating-point columns cannot be projected.
-- **`arrow_table(table, ...)`**: Context manager accepting a PyArrow `Table`, a Polars `DataFrame`, or a pandas `DataFrame` (requires `pyarrow` installed). Writes a temporary Arrow IPC snapshot under `directory` (which must be inside `allowed_read_roots` when using an explicit policy) and removes it on exit:
+- **`parquet(path, *, date_format=None, timestamp_format=None, timezone=None, number_format=None)`** and **`arrow(path, *, date_format=None, timestamp_format=None, timezone=None, number_format=None)`**: Read Parquet or Arrow IPC files/streams using flat column projections matched by name. `path` accepts one path or a sequence of paths (including cloud object URIs). `date_format`, `timestamp_format`, and `number_format` apply to fields stored as text; `timezone` is required for timestamp columns stored without one. Nested values and floating-point columns cannot be projected.
 
   ```python
-  with rsp.arrow_table(frame) as source:
+  files = {
+      "sales": rsp.parquet("sales.parquet", timezone="UTC"),
+      "events": rsp.arrow("events.arrow", timestamp_format="YYYY-MM-DD HH:mm:ss", timezone="UTC"),
+  }
+  ```
+
+- **`arrow_table(table, *, directory=None, date_format=None, timestamp_format=None, timezone=None, number_format=None)`**: Context manager accepting a PyArrow `Table`, a Polars `DataFrame`, or a pandas `DataFrame` (requires `pyarrow` installed). Writes a temporary Arrow IPC snapshot under `directory` (which must be inside `allowed_read_roots` when using an explicit policy) and removes it on exit. Supports the same `date_format`, `timestamp_format`, `timezone`, and `number_format` options as `arrow()`:
+
+  ```python
+  with rsp.arrow_table(frame, timezone="UTC") as source:
       with rsp.run(recipe, {"items": source}) as result:
           rows = list(result.rows("out"))
   ```
 
-- **`postgres(socket, ...)`**: Reads one PostgreSQL table or view. `socket` is a `postgresql://` URI for TCP, or on Linux the path of a Unix socket. TCP needs an `allowed_database_targets` entry in the policy, and `sslmode` then defaults to `"verify-full"`. A URI must not hold a password; `password_env` names the environment variable that does.
-- **`snowflake(config, ...)`**: Reads one Snowflake table through a named profile in a Snowflake CLI TOML file. The TOML file and any key or token file it names must be under an allowed read root. See [Snowflake sources](../../snowflake.md).
+- **`postgres(socket, *, database, user, table, schema="public", timezone=None, sslmode=None, password_env=None)`**: Reads one PostgreSQL table or view. `socket` is a `postgresql://` URI for TCP, or on Linux the path of a Unix socket. `database`, `user`, and `table` are required; `schema` defaults to `"public"`; `timezone` interprets offset-free `TIMESTAMP` columns; `sslmode` is `"verify-full"` (TCP default), `"verify-ca"`, `"require"`, or `"disable"` (Unix socket default); `password_env` names the environment variable holding the password (URIs must not embed passwords). TCP connections require an `allowed_database_targets` entry in the policy.
+
+  ```python
+  items = rsp.postgres(
+      "postgresql://db.example.com:5432",
+      database="analytics", user="reader", schema="public", table="items",
+      timezone="UTC", sslmode="verify-full", password_env="PG_READER_PASSWORD",
+  )
+  ```
+
+- **`snowflake(config, *, profile, database, table, schema="PUBLIC")`**: Reads one Snowflake table through a named `profile` in a Snowflake CLI TOML file (`config`). `database` and `table` are required; `schema` defaults to `"PUBLIC"`. The TOML file and any key or token file it names must be under an allowed read root. See [Snowflake sources](../../snowflake.md).
+
+  ```python
+  txns = rsp.snowflake(
+      "/home/user/.snowflake/config.toml",
+      profile="analytics", database="FINANCE", schema="PUBLIC", table="TRANSACTIONS",
+  )
+  ```
 
 ---
 
@@ -111,14 +143,14 @@ iresiphi.build.binding(
 
 | Adapter | Required Settings | Optional Settings | Notes |
 | --- | --- | --- | --- |
-| `"json"` | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format` ([below](#dates-and-numbers)) | Rejects duplicate JSON keys (`DUPLICATE_JSON_KEY`). Use `array="/..."` on [`source`](sources-and-schema.md#source) for nested arrays and `header=True` on [`field`](sources-and-schema.md#field) for header fields. |
-| `"ndjson"` | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format` | One JSON value on each line, and each line is a row. Give the source no `array` or `header`; `nested` starts from `""`. Blank lines may only end the file, and a value may not be split over lines (`INVALID_JSON`, with the line). Evidence locates a record as `line:2`. |
-| `"csv"` | *(none)* | `header_row` (`int`, the line of the column names, default 1), `encoding` (`str`, default UTF-8), `leave_out` ([below](#rows-that-are-not-records)), `delimiter` (`str`, e.g. `","`, `"\t"`), `quote` (`str`), `null_tokens` (`list[str]`, e.g. `["NULL", "\\N"]`; default `["\\N"]`), `date_format`, `timestamp_format`, `timezone`, `number_format` | Header names must match declared `field(path=...)`. An empty cell is null, except in a text field, where it is empty text unless `null_tokens` contains `""`. |
-| `"xlsx"` | `sheet` (`str`, exact worksheet name, or `int`, 1-based position among the worksheets) or `range` (`str`, exact name of a named range or Excel table), or both; `header_row` (`int`, 1-based row of the column headers, counted from the top of the `range` if there is one) | `decimal_quantization` (explicit quantization for binary Excel numeric cells), `excel_dates` (explicit date/timestamp-serial handling), `leave_out`, `date_format`, `timestamp_format`, `timezone`, `number_format` (for text cells or offset-free timestamps) | Formulas are **never** evaluated; formula cells require an unambiguous stored cached value (`FORMULA_CACHE_MISSING` / `FORMULA_CACHE_UNCERTAIN`). Error cells fail with `XLSX_CELL_ERROR`. |
+| `"json"` | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format` ([below](#dates-and-numbers)), `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Rejects duplicate JSON keys (`DUPLICATE_JSON_KEY`). Use `array="/..."` on [`source`](sources-and-schema.md#source) for nested arrays and `header=True` on [`field`](sources-and-schema.md#field) for header fields. |
+| `"ndjson"` | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | One JSON value on each line, and each line is a row. Give the source no `array` or `header`; `nested` starts from `""`. Blank lines may only end the file, and a value may not be split over lines (`INVALID_JSON`, with the line). Evidence locates a record as `line:2`. |
+| `"csv"` | *(none)* | `header_row` (`int`, the line of the column names, default 1), `encoding` (`str`, default UTF-8), `leave_out` ([below](#rows-that-are-not-records)), `delimiter` (`str`, e.g. `","`, `"\t"`), `quote` (`str`), `null_tokens` (`list[str]`, e.g. `["NULL", "\\N"]`; default `["\\N"]`), `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Header names must match declared `field(path=...)`. An empty cell is null, except in a text field, where it is empty text unless `null_tokens` contains `""`. |
+| `"xlsx"` | `sheet` (`str`, exact worksheet name, or `int`, 1-based position among the worksheets) or `range` (`str`, exact name of a named range or Excel table), or both; `header_row` (`int`, 1-based row of the column headers, counted from the top of the `range` if there is one) | `decimal_quantization` (`{field: {"scale": 0..38, "rounding": ...}}`), `excel_dates` (`list[str]` of date/timestamp field names), `leave_out`, `date_format`, `timestamp_format`, `timezone`, `number_format` (for text cells or offset-free timestamps), `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Formulas are **never** evaluated; formula cells require an unambiguous stored cached value (`FORMULA_CACHE_MISSING` / `FORMULA_CACHE_UNCERTAIN`). Error cells fail with `XLSX_CELL_ERROR`. |
 | `"sqlite"` | `table` (`str`, ordinary rowid table name) | `timezone` (for offset-free timestamp text) | Views, virtual tables, and `WITHOUT ROWID` tables are rejected (`INVALID_BINDING`). Multiple sources pointing to the same SQLite file share one immutable read snapshot. |
-| `"parquet"` *(experimental)* | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format` | Parquet file(s) with flat column projection. Holds the encoded file in memory, twice while decoding; see [support matrix](../../support.md#parquet-and-arrow-limits). |
-| `"arrow"` *(experimental)* | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format` | Arrow IPC file(s) or streams with flat column projection. Also used by `arrow_table(...)`. |
-| `"postgres"` *(experimental)* | `database`, `user`, `table` | `schema` (default `"public"`), `timezone`, `sslmode`, `password_env`, `password_file`, `pgpass_file`, and cloud IAM/Entra auth settings | `path` is a `postgresql://` URI, or a Unix socket on Linux. See the [support matrix](../../support.md#postgresql-limits). |
+| `"parquet"` *(experimental)* | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Parquet file(s) with flat column projection. Local columnar reads hold the encoded file once; record fallback copies it once more while decoding. See [support matrix](../../support.md#parquet-and-arrow-limits). |
+| `"arrow"` *(experimental)* | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Arrow IPC file(s) or streams with flat column projection. Also used by `arrow_table(...)`. |
+| `"postgres"` *(experimental)* | `database`, `user`, `table` | `schema` (default `"public"`), `host`, `port`, `timezone`, `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `auth_mode`, `service`, `service_file`, `password_env`, `password_file`, `pgpass_file`, `aws_region`, `tenant_id`, `client_id`, `client_secret_env`, `token_env`, `token_file`, `authority_host`, `imds_endpoint` | `path` is a `postgresql://` URI, or a Unix socket on Linux. See the [support matrix](../../support.md#postgresql-limits). |
 | `"snowflake"` *(experimental)* | `profile`, `database`, `schema`, `table` | `timezone` | `path` is a Snowflake CLI TOML file whose profile uses key-pair or OAuth authentication. `rsp.snowflake()` exposes the required settings plus `schema`; raw `build.binding` also accepts `timezone`. The profile holds the authentication settings. A direct Rust build needs `--features snowflake`. See [Snowflake sources](../../snowflake.md). |
 
 ### Several files as one source
@@ -213,14 +245,19 @@ So `YYYY-MM-DDTHH:mm:ssZ` reads `2026-12-31T23:30:00+10:00` as 31 December 2026.
 | `symbol` | Text without digits, signs or brackets | `$10`, `10 $` and `10`. It is ignored, so it says nothing about the currency. |
 | `negative` | `"minus"`, the default, `"brackets"` or `"trailing_minus"` | `(10)` or `10-`. A minus in front is always read. |
 
-A format applies to every date field, or to every decimal and integer field. Name the fields to give each its own, and those not named are read the usual way:
+A format applies to every date field, every timestamp field, or every decimal and integer field. `timestamp_format` uses the same pattern tokens as `date_format` for timestamp text (preserving time and offset), and `timezone` supplies an IANA zone name (such as `"UTC"` or `"Australia/Sydney"`) or fixed offset (`"+10:00"`) for offset-free timestamps or Excel timestamp serials. Name the fields in a dictionary to give each its own rule, and those not named are read the usual way:
 
 ```python
-rsp.csv("orders.csv", date_format={"sold": "DD/MM/YYYY", "paid": "MM/DD/YYYY"},
-        number_format={"amount": {"decimal": ",", "thousands": "."}})
+rsp.csv(
+    "orders.csv",
+    date_format={"sold": "DD/MM/YYYY", "paid": "MM/DD/YYYY"},
+    timestamp_format={"logged_at": "YYYY-MM-DD HH:mm:ss"},
+    timezone={"logged_at": "Australia/Sydney"},
+    number_format={"amount": {"decimal": ",", "thousands": "."}},
+)
 ```
 
-In JSON, `number_format` is for numbers held as text, and a JSON number is read as it is. SQLite takes neither setting, because filters that run in the database compare the text stored there.
+In JSON, `number_format` is for numbers held as text, and a JSON number is read as it is. Database bindings (`sqlite`, `postgres`, `snowflake`) do not accept `date_format` or `number_format`; they accept `timezone` for offset-free timestamps.
 
 The manifest's `sources` entry records the format of each field under `formats`, with every setting of a CSV binding and the `leave_out` of a sheet. [`explain`](../classes/recipe.md) shows the same before a run, and the evidence keeps the text the file held.
 
@@ -245,7 +282,7 @@ bindings = {
 
 ### See Also
 
-- [`policy`](#policy) · [`source`](sources-and-schema.md#source) · [SQLite sources and source placement](../../sqlite.md)
+- [`policy`](#policy) · [`source`](sources-and-schema.md#source) · [SQLite sources](../../sqlite.md)
 
 ---
 
@@ -281,11 +318,11 @@ iresiphi.build.policy(
 - **`diagnostic_values`** *(optional, default `False`)*: When `False`, diagnostic records never include raw source data values. Set `True` to opt in to populating `record["values"]` on diagnostics. An error that has them prints the first three on a `Found:` line.
 - **`placement`** *(optional, default `None`, effective `"local"`)*: Where eligible operations may run (never changes recipe meaning):
   - `"local"` *(default)*: every operation runs in the local Rust executor.
-  - `"prefer_source"`: pushes eligible operations (such as PostgreSQL `eligibility` filters) to the source when supported, otherwise runs locally.
-  - `"require_source"`: eligibility on a capable source must run at the source, or planning fails.
+  - `"prefer_source"`: pushes eligible operations (PostgreSQL `eligibility` filters; also planned for Snowflake) to the source when supported, otherwise runs locally.
+  - `"require_source"`: eligibility on a capable source must run at the source, or planning fails (`PLACEMENT_INFEASIBLE`).
 - **`transfers`** *(optional, default `None`, effective `"none"`)*: Whether lookup keys may be sent to a lookup target's source to reduce transferred rows:
   - `"none"` *(default)*: nothing moves between sources.
-  - `"keys"`: allows sending delivered lookup key values to a capable target source (SQLite or PostgreSQL) up to `limits["transfer_keys"]`.
+  - `"keys"`: allows sending delivered lookup key values to a capable PostgreSQL target up to `limits["transfer_keys"]`.
 - **`evidence`** *(optional, default `None`, effective `"problems"`)*: Controls per-line evidence retention (never changes output rows, counts, totals, or diagnostics):
   - `"problems"` *(default)*: records primary, candidate, and detail evidence for lines whose `_status != "matched"` and for resolved lines matched through agreeing duplicate candidates.
   - `"full"`: records full evidence (including candidate snapshots) for every selected line.

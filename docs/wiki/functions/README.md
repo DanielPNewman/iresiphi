@@ -45,7 +45,7 @@ iresiphi.inspect(file: dict, *, key: str | list[str] = (), policy: dict | None =
 
 ### Arguments
 
-- **`file`** *(required)*: What [`json`, `ndjson`, `csv`, `xlsx` or `sqlite`](../builders/runtime-bindings-policy.md#json-ndjson-csv-xlsx-and-sqlite) returns. Its options apply, such as `header_row` and `leave_out`. Without a `sheet` or `table`, every sheet or table is read. A list of files is reported as one source.
+- **`file`** *(required)*: What [`json`, `ndjson`, `csv`, `xlsx`, `sqlite`](../builders/runtime-bindings-policy.md#json-ndjson-csv-xlsx-and-sqlite), an experimental helper (`parquet`, `arrow`, `arrow_table`, `postgres`, `snowflake`), or [`build.binding`](../builders/runtime-bindings-policy.md#binding) returns (`json` also accepts bytes or parsed values held in memory). Its options apply, such as `header_row` and `leave_out`. Without a `sheet`/`range` or `table`, every sheet or table is read. A list of files is reported as one source.
 - **`key`** *(optional)*: A column, or a list of them, to check for telling the rows apart.
 - **`policy`** *(optional)*: From [`policy`](../builders/runtime-bindings-policy.md#policy). Without roots, only `file` may be read. `diagnostic_values=True` adds `samples` to each column.
 
@@ -73,7 +73,7 @@ Each column has:
 | `blank`, `distinct` | Rows with nothing in the column, and how many different values it has. |
 | `samples` | The first three different values, where the policy allows them. |
 
-The codes in `notes` are `POSSIBLE_TOTAL`, `HEADER_ROW`, `DUPLICATE_HEADER`, `ONE_COLUMN`, `BLANK_LINE`, `UNEVEN_ROW`, `COLUMN_NOT_IN_EVERY_FILE`, `MISSING_ARRAY` and `FORMULA_CACHE_UNCERTAIN`.
+The codes in `notes` are `POSSIBLE_TOTAL`, `HEADER_ROW`, `DUPLICATE_HEADER`, `ONE_COLUMN`, `BLANK_LINE`, `UNEVEN_ROW`, `COLUMN_NOT_IN_EVERY_FILE`, `MISSING_ARRAY`, `FORMULA_CACHE_UNCERTAIN` and `SCHEMA_ONLY` (emitted for Snowflake tables, where inspection reports schema without scanning rows).
 
 ### Usage Notes
 
@@ -113,7 +113,7 @@ iresiphi.plan(recipe: Recipe, bindings: dict, policy: dict | None = None) -> Pip
 ### Arguments
 
 - **`recipe`** *(required)*: An open [`Recipe`](../classes/recipe.md).
-- **`bindings`** *(required)*: The file for each source, by source ID: what [`json`, `ndjson`, `csv`, `xlsx` or `sqlite`](../builders/runtime-bindings-policy.md#json-ndjson-csv-xlsx-and-sqlite) returns.
+- **`bindings`** *(required)*: The file or source binding for each source, by source ID: what [`json`, `ndjson`, `csv`, `xlsx`, `sqlite`](../builders/runtime-bindings-policy.md#json-ndjson-csv-xlsx-and-sqlite), an experimental helper (`parquet`, `arrow`, `arrow_table`, `postgres`, `snowflake`), or [`build.binding`](../builders/runtime-bindings-policy.md#binding) returns (`json` also accepts bytes or parsed values held in memory).
 - **`policy`** *(optional)*: What the run may read and write, and its limits, from [`policy`](../builders/runtime-bindings-policy.md#policy). Omit it, or give one without roots, to allow the files in `bindings` and the `destination` and nothing else.
 
 ### Returns
@@ -254,7 +254,7 @@ iresiphi.run(
 ### Arguments
 
 - **`recipe`** *(required)*: An open [`Recipe`](../classes/recipe.md).
-- **`bindings`** *(required)*: The file for each source, by source ID: what [`json`, `ndjson`, `csv`, `xlsx` or `sqlite`](../builders/runtime-bindings-policy.md#json-ndjson-csv-xlsx-and-sqlite) returns.
+- **`bindings`** *(required)*: The file or source binding for each source, by source ID: what [`json`, `ndjson`, `csv`, `xlsx`, `sqlite`](../builders/runtime-bindings-policy.md#json-ndjson-csv-xlsx-and-sqlite), an experimental helper (`parquet`, `arrow`, `arrow_table`, `postgres`, `snowflake`), or [`build.binding`](../builders/runtime-bindings-policy.md#binding) returns (`json` also accepts bytes or parsed values held in memory).
 - **`policy`** *(optional)*: What the run may read and write, and its limits, from [`policy`](../builders/runtime-bindings-policy.md#policy). Omit it, or give one without roots, to allow the files in `bindings` and the `destination` and nothing else.
 - **`cancel`** *(optional)*: [`CancellationToken`](../classes/cancellation-token.md) for cooperative cancellation.
 - **`destination`** *(optional)*: New directory path for writing a committed bundle. Omit (`None`) to collect results in memory.
@@ -346,7 +346,7 @@ iresiphi.save(recipe: Recipe, path: str | os.PathLike) -> None
 
 ### Usage Notes
 
-- Opens `path` with mode `"x"` (exclusive creation), so existing files are never silently overwritten (`FileExistsError` is raised if `path` exists).
+- Creates `path` exclusively (delegating to `recipe.save(path)`), so existing files are never silently overwritten (`FileExistsError` is raised if `path` exists).
 - Reopening the saved file with [`load`](#load) produces the exact same [`Recipe.hash`](../classes/recipe.md#hash).
 
 ### Example

@@ -18,7 +18,7 @@ rsp.output(id, *, one_row_per, columns, eligible=None, filter=None, include=())
 | `id` | The name of the table. |
 | `one_row_per` | What one row stands for. See below. |
 | `columns` | The columns, as `{"name": value}`. |
-| `eligible` | A condition that picks the source rows that take part. It is decided before any lookup, so it reads the row's own fields. |
+| `eligible` | A condition that picks the source rows that take part. It is decided before any lookup, so it reads the row's own fields and refuses totals in every case (`UNSUPPORTED_OPERATION`). |
 | `filter` | A condition that picks the finished rows to keep. It can read [`status`](#status) and any total. It changes no total and no share. |
 | `include` | Related rows that no column reads, to match them and list them in the evidence. |
 

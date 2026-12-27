@@ -88,9 +88,10 @@ recovers from bad input, and reviews a change as a Git diff.
 
 ## What 0.1.0 supports
 
-- Sources: JSON (with nested arrays and header fields), NDJSON, CSV, XLSX, and one
-  table of a SQLite file. Parquet, Arrow IPC, dataframes (`arrow_table`), cloud
-  object storage, PostgreSQL, and Snowflake are experimental.
+- Sources: JSON (files with nested arrays and header fields, or bytes and parsed
+  values held in memory), NDJSON, CSV, XLSX (by sheet name, position, named range, or
+  table), and one table of a SQLite file. Parquet, Arrow IPC, dataframes (`arrow_table`),
+  cloud object storage, PostgreSQL, and Snowflake are experimental.
 - Outputs: one row per source record, detail rows, explicit populations, summaries,
   summaries of outputs, allocations, graduated pricing, window outputs, and stacks
   of outputs from differently shaped sources. Bundles write CSV (default), Parquet,
@@ -105,6 +106,7 @@ how each claim is checked.
 ## Links
 
 - [Source and issues](https://github.com/andrew3stedall/iresiphi)
+- [Python developer reference](https://github.com/andrew3stedall/iresiphi/blob/v0.1.0/docs/wiki/README.md)
 - [Authoring guide](https://github.com/andrew3stedall/iresiphi/blob/v0.1.0/docs/authoring.md)
 - [Release notes](https://github.com/andrew3stedall/iresiphi/blob/v0.1.0/docs/release/0.1.0/notes.md)
 - [License: Apache-2.0](https://github.com/andrew3stedall/iresiphi/blob/v0.1.0/LICENSE).
