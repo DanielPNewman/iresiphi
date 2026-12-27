@@ -341,3 +341,6 @@ supplemental sources. Run the generator again after a dependency update.
 
 `scripts/ci/qualify.py` checks local evidence. `scripts/release/check_index.py`
 compares uploaded files with it. `scripts/ci/test_release.py` tests both.
+
+`scripts/release/replay.py` verifies an installed wheel against the separate
+two-workflow validation folder.
