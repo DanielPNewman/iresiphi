@@ -841,6 +841,11 @@ def allocate(quantity: Expr, *, by: Expr, scale: int, residual: str, among: Expr
 
 # ---------------------------------------------------------------- records
 
+def _members(owner: type) -> dict[str, object]:
+    """What ``owner`` declares or inherits, by name."""
+    return {name: value for held_by in reversed(owner.__mro__) for name, value in vars(held_by).items()}
+
+
 class Field:
     """A field declared on a ``Record``. Read from rows, it is the value each row holds."""
 
@@ -854,6 +859,14 @@ class Field:
                             "rename the field and give the original as path=")
         self.name = name
 
+    def _name_in(self, owner: type) -> str:
+        """The attribute of ``owner`` that holds this field. ``name`` is the last one that it was given,
+        which may be of another record."""
+        members = _members(owner)
+        if members.get(self.name) is self:
+            return self.name
+        return next((name for name, value in members.items() if value is self), self.name)
+
     @overload
     def __get__(self, rows: None, owner: type) -> Field: ...
     @overload
@@ -861,8 +874,7 @@ class Field:
     def __get__(self, rows: Record | None, owner: type) -> Field | Expr:
         if rows is None:
             return self
-        # Another record may have taken the field under another name since.
-        name = rows._names.get(self, self.name)
+        name = self._name_in(owner)
         path = [step.id for step in rows._path]
         return Expr(self.kind, b.ref(rows._source.id, name, path),
                     f"{path[-1] if path else rows._source.id}.{name}", rows._scope, rows._path)
@@ -925,7 +937,6 @@ class Record:
     _identity: list[str] = []
     _grain: list[str] = []
     _fields: dict[str, Field] = {}
-    _names: dict[Field, str] = {}
     _source: _Source
     _path: tuple[_Relationship, ...]
     _scope: _Scope
@@ -941,12 +952,11 @@ class Record:
         # Reading rows.minimum gives only the field, not the name it was read by, so a field
         # has one name in a record. It may have another in another record. A plain class that
         # the record takes attributes from can hold fields too.
-        cls._names = {}
-        members = {name: value for held_by in reversed(cls.__mro__) for name, value in vars(held_by).items()}
-        for name, field in members.items():
+        names: dict[int, str] = {}
+        for name, field in _members(cls).items():
             if not isinstance(field, Field):
                 continue
-            first = cls._names.setdefault(field, name)
+            first = names.setdefault(id(field), name)
             if first != name:
                 raise TypeError(f"{cls.__name__}.{name} is the same field as {first}, and a field reads one column; "
                                 "make a field for each name, such as with one call of rsp.decimal() for each")
@@ -1337,9 +1347,9 @@ def window(id: str, *, over: Output, columns: Mapping[str, Mapping[str, Any]]) -
     copied = [b.column(name, value._declared) for name, value in names.items()]
     windows = []
     for name, definition in columns.items():
-        if name in names:
-            raise TypeError(f"window column {name!r} is already in {over._id}")
         what = f"window {id}: column {name!r}"
+        if name in names:
+            raise TypeError(f"{what} is already in {over._id}")
         _mapping(definition, what, '{"function": "row_number", "order_by": [{"field": "<column>"}]}')
         function, value = definition.get("function"), definition.get("value")
         if function is None:
@@ -1352,6 +1362,8 @@ def window(id: str, *, over: Output, columns: Mapping[str, Mapping[str, Any]]) -
             raise TypeError(f"{what} needs a value, the column that {function} reads; {over._id} has "
                             f"{', '.join(over._columns)}. Only {', '.join(_COUNTING_WINDOWS[:-1])} and "
                             f"{_COUNTING_WINDOWS[-1]} do without one")
+        if "order_by" not in definition:
+            raise TypeError(f'{what} needs an order, such as "order_by": [{{"field": "<column>"}}]')
         if value is not None and not isinstance(value, str):
             example = "".join(f', such as "value": "{column}"' for column in list(over._columns)[:1])
             raise TypeError(f"{what} takes the name of a column as its value{example}")

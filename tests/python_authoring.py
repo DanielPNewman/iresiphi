@@ -1008,6 +1008,27 @@ class Mistakes(unittest.TestCase):
         self.assertEqual(column(collect(one_output(rows, {"right": rows.right}), rows="id,right\n1,2.50\n")["out"], "right"),
                          [D("2.50")])
 
+    def test_fields_that_change_places_or_compare_equal(self):
+        class Equal(type(rsp.text())):
+            def __eq__(self, other):
+                return isinstance(other, Equal)
+
+        class Row(rsp.Record, identity="id"):
+            id = rsp.text()
+            left = Equal("int64")
+            right = Equal("int64")
+
+        def read():
+            rows = rsp.source("rows", Row)
+            out = collect(one_output(rows, {"l": rows.left, "r": rows.right}), rows="id,left,right\nk,1,2\n")["out"]
+            return column(out, "l") + column(out, "r")
+        self.assertEqual(read(), [1, 2])
+        Row.left, Row.right = Row.right, Row.left
+        self.assertEqual(read(), [1, 2])
+        for name in ("left", "right"):
+            getattr(Row, name).__set_name__(Row, name)
+        self.assertEqual(read(), [1, 2])
+
     def test_a_field_from_a_plain_class(self):
         class Priced:
             amount = rsp.decimal()
@@ -1059,9 +1080,14 @@ class Mistakes(unittest.TestCase):
                    lambda: window(function="lag", order_by=order, value="quantty"))
         self.fails(TypeError, "window ranked: column 'n' has no function review.quantity; use one of",
                    lambda: window(function=self.review.quantity, order_by=order))
+        for function in ("rank", "lag"):
+            self.fails(TypeError, "window ranked: column 'n' needs an order",
+                       lambda: window(function=function, **({} if function == "rank" else {"value": "quantity"})))
+        self.fails(TypeError, "window ranked: column 'quantity' is already in review",
+                   lambda: rsp.window("ranked", over=self.review, columns={"quantity": {"function": "rank", "order_by": order}}))
         empty = rsp.output("empty", one_row_per=lines, columns={})
         self.fails(TypeError, "window ranked: column 'n' takes the name of a column as its value",
-                   lambda: rsp.window("ranked", over=empty, columns={"n": {"function": "lag", "value": 42}}))
+                   lambda: rsp.window("ranked", over=empty, columns={"n": {"function": "lag", "value": 42, "order_by": order}}))
         for function in ("row_number", "rank", "dense_rank", "running_count"):
             ranked = window(function=function, order_by=order)
             recipe = rsp.recipe("ranked", [self.review, ranked])
