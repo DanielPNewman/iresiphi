@@ -1029,6 +1029,24 @@ class Mistakes(unittest.TestCase):
             getattr(Row, name).__set_name__(Row, name)
         self.assertEqual(read(), [1, 2])
 
+    def test_a_name_that_another_thread_changes_while_a_field_is_read(self):
+        class Moving(type(rsp.text())):
+            """Takes the name of another record after the first look at it."""
+            looks = iter(())
+
+            @property
+            def name(self):
+                return next(self.looks, "right")
+
+            @name.setter
+            def name(self, name):
+                pass
+        row = type("Row", (rsp.Record,), {"id": rsp.text(), "left": Moving("int64"), "right": rsp.integer()}, identity="id")
+        rows = rsp.source("rows", row)
+        row.left.looks = iter(["left"])
+        self.assertEqual(str(rows.left), "rows.left")
+        self.assertEqual(str(row.left.__get__(rows, None)), "rows.left")
+
     def test_a_field_from_a_plain_class(self):
         class Priced:
             amount = rsp.decimal()

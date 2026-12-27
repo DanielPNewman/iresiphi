@@ -863,18 +863,19 @@ class Field:
         """The attribute of ``owner`` that holds this field. ``name`` is the last one that it was given,
         which may be of another record."""
         members = _members(owner)
-        if members.get(self.name) is self:
-            return self.name
-        return next((name for name, value in members.items() if value is self), self.name)
+        given = self.name  # read once: another thread may be giving the field another name
+        if members.get(given) is self:
+            return given
+        return next((name for name, value in members.items() if value is self), given)
 
     @overload
     def __get__(self, rows: None, owner: type) -> Field: ...
     @overload
-    def __get__(self, rows: Record, owner: type) -> Expr: ...
-    def __get__(self, rows: Record | None, owner: type) -> Field | Expr:
+    def __get__(self, rows: Record, owner: type | None = None) -> Expr: ...
+    def __get__(self, rows: Record | None, owner: type | None = None) -> Field | Expr:
         if rows is None:
             return self
-        name = self._name_in(owner)
+        name = self._name_in(owner or type(rows))
         path = [step.id for step in rows._path]
         return Expr(self.kind, b.ref(rows._source.id, name, path),
                     f"{path[-1] if path else rows._source.id}.{name}", rows._scope, rows._path)
