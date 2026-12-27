@@ -5,6 +5,7 @@ which the Rust suites run. A hash that matches means the same canonical document
 """
 import datetime
 import importlib
+import copy
 import json
 import sys
 import tempfile
@@ -979,6 +980,27 @@ class Mistakes(unittest.TestCase):
                    lambda: type("Credit", (rsp.Record,), {"id": rsp.text(), "fee": amount}, identity="id"))
         self.assertEqual(first.amount.name, "amount")  # the refused name left the first record as it was
 
+    def test_a_field_of_a_refused_record_can_be_used_again(self):
+        for names, identity in ((("one", "two"), "one"), (("one", "_two"), "one"), (("one",), "missing")):
+            with self.subTest(names=names, identity=identity):
+                field = rsp.text()
+                with self.assertRaises(TypeError):
+                    type("Refused", (rsp.Record,), dict.fromkeys(names, field), identity=identity)
+                self.assertEqual(field.name, "")
+                self.assertEqual(type("Taken", (rsp.Record,), {"id": field}, identity="id").id.name, "id")
+
+    def test_a_copy_of_a_field_takes_another_name(self):
+        for copied in (copy.copy, copy.deepcopy):
+            with self.subTest(copied.__name__):
+                charge = type("Charge", (rsp.Record,), {"id": rsp.text(), "amount": rsp.decimal("value", nullable=True)},
+                              identity="id")
+                credit = type("Credit", (rsp.Record,), {"id": copied(charge.id), "fee": copied(charge.amount)}, identity="id")
+                self.assertEqual((charge.amount.name, credit.fee.name), ("amount", "fee"))
+                credits = rsp.source("credits", credit)
+                recipe = json.loads(one_output(credits, {"fee": credits.fee}).to_json())
+                fields = recipe["sources"][0]["projection"]["fields"]
+                self.assertEqual((fields["fee"]["path"], fields["fee"]["nullable"]), ("value", True))
+
     def test_a_field_without_parentheses(self):
         for name in ("text", "decimal", "integer", "boolean", "date", "timestamp", "month", "period"):
             with self.subTest(name):
@@ -1001,6 +1023,9 @@ class Mistakes(unittest.TestCase):
                        lambda: window(function="row_numbr", order_by=order, **extra))
         self.fails(TypeError, "window ranked: column 'n' takes the name of a column as its value",
                    lambda: window(function="lag", order_by=order, value=self.review.quantity))
+        empty = rsp.output("empty", one_row_per=lines, columns={})
+        self.fails(TypeError, "window ranked: column 'n' takes the name of a column as its value",
+                   lambda: rsp.window("ranked", over=empty, columns={"n": {"function": "lag", "value": 42}}))
         for function in ("row_number", "rank", "dense_rank", "running_count"):
             ranked = window(function=function, order_by=order)
             recipe = rsp.recipe("ranked", [self.review, ranked])

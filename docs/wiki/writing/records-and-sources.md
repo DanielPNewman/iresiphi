@@ -73,7 +73,7 @@ rsp.timestamp(path=None, nullable=False)
 
 | Argument | Meaning |
 | --- | --- |
-| `path` | The column name, or for JSON the pointer, when it differs from the field's name. The pointer `""` is the element itself, for an array of plain values such as `["INV-1", "INV-2"]`. In a file with columns, `""` is the column with a blank heading. |
+| `path` | The column name, or for JSON the pointer, when it differs from the field's name. The pointer `""` is the element itself, for an array of plain values such as `["INV-1", "INV-2"]`. In a CSV file, `""` is the column with a blank heading. |
 | `nullable` | Whether the value may be missing. A missing value in any other field fails the run. |
 
 A field cannot be called `lookup` or `details`, or start with an underscore. Give it

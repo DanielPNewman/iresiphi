@@ -848,16 +848,12 @@ class Field:
         self.kind, self.path, self.nullable, self.month = kind, path, nullable, month
         self.name = ""
 
-    def __set_name__(self, owner: type, name: str) -> None:
-        if name in ("lookup", "details") or name.startswith("_"):
-            raise TypeError(f"{owner.__name__}.{name}: rows use that name themselves; "
-                            "rename the field and give the original as path=")
-        # A field reads the column of the one name it holds, so a second name would move the first
-        # to another column. The same name again, as in two records that share a field, moves nothing.
-        if self.name not in ("", name):
-            raise TypeError(f"{owner.__name__}.{name} is the same field as {self.name}, and a field reads one column; "
-                            "make a field for each name, such as with one call of rsp.decimal() for each")
-        self.name = name
+    def __copy__(self) -> Field:
+        """The same declaration for another name."""
+        return Field(self.kind, self.path, self.nullable, self.month)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Field:
+        return self.__copy__()
 
     @overload
     def __get__(self, rows: None, owner: type) -> Field: ...
@@ -938,12 +934,27 @@ class Record:
             if any(value is function for function in _FIELD_FUNCTIONS):
                 raise TypeError(f"{cls.__name__}.{name} is the function {value.__name__}; "
                                 f"call it, as in {name} = rsp.{value.__name__}()")
-        cls._fields = {**cls._fields, **{n: f for n, f in vars(cls).items() if isinstance(f, Field)}}
+        own = {name: value for name, value in vars(cls).items() if isinstance(value, Field)}
+        names: dict[int, str] = {}
+        for name, field in own.items():
+            if name in ("lookup", "details") or name.startswith("_"):
+                raise TypeError(f"{cls.__name__}.{name}: rows use that name themselves; "
+                                "rename the field and give the original as path=")
+            # A field reads the column of the one name it holds, so a second name would move the first
+            # to another column. The same name again, as in two records that share a field, moves nothing.
+            first = names.setdefault(id(field), field.name or name)
+            if first != name:
+                raise TypeError(f"{cls.__name__}.{name} is the same field as {first}, and a field reads one column; "
+                                "make a field for each name, such as with one call of rsp.decimal() for each")
+        cls._fields = {**cls._fields, **own}
         if identity is not None:
             cls._identity = cls._grain = b._list(identity)
         if grain is not None:
             cls._grain = b._list(grain)
         _known_fields([*cls._identity, *cls._grain], cls, cls.__name__)
+        # Only now, so that a class that is refused leaves the fields it was given as they were.
+        for name, field in own.items():
+            field.name = name
 
     def __init__(self) -> None:
         raise TypeError(f"{type(self).__name__} describes rows; get some with source() or population()")
@@ -1342,8 +1353,8 @@ def window(id: str, *, over: Output, columns: Mapping[str, Mapping[str, Any]]) -
                             f"{', '.join(over._columns)}. Only {', '.join(_COUNTING_WINDOWS[:-1])} and "
                             f"{_COUNTING_WINDOWS[-1]} do without one")
         if value is not None and not isinstance(value, str):
-            raise TypeError(f'{what} takes the name of a column as its value, such as "value": '
-                            f'"{next(iter(over._columns))}"')
+            example = "".join(f', such as "value": "{column}"' for column in list(over._columns)[:1])
+            raise TypeError(f"{what} takes the name of a column as its value{example}")
         kind = "int64" if counts else over[value]._kind
         names[name] = Expr(kind, {"op": "window_column"}, f"{id}.{name}", None)
         windows.append({**definition, "name": name})
