@@ -75,7 +75,7 @@ Silicon, and Windows x86_64.
 | NDJSON | Supported | Yes |
 | CSV, with an explicit dialect | Supported | Yes |
 | XLSX, with a sheet, named range or table and its header row | Supported | Yes |
-| One table of a SQLite file, with source placement and key transfer | Supported | Yes |
+| One table of a SQLite file | Supported | Yes |
 | Parquet files and Arrow IPC files or streams | Experimental | No: the wheel suite needs PyArrow, which the offline check does not install. The Rust suite reads them. |
 | PyArrow tables, pandas and Polars dataframes (`arrow_table`) | Experimental | No: needs PyArrow |
 | PostgreSQL tables and views over TCP or a local Unix socket | Experimental | No, requires a live server |

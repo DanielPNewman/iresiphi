@@ -38,6 +38,13 @@ Return `{"op": "trim", "expr": expr}`, and the same with `"upper"` or `"lower"`.
 line ends and non-breaking spaces. `upper` and `lower` can change the number of
 characters: `"ß"` in capitals is `"SS"`.
 
+```python
+from iresiphi import build as b
+
+clean_code = b.upper(b.trim(b.ref("orders", "code")))
+lower_email = b.lower(b.ref("customers", "email"))
+```
+
 ---
 
 ## `slice`
@@ -51,6 +58,11 @@ Returns `{"op": "slice", "expr": expr, "start": start, "end": end}`.
 The characters from `start` up to but not including `end`, as Python's `text[start:end]`.
 Both count from 0, or back from the end when negative. A position outside the text is its
 nearest end, so a slice never fails.
+
+```python
+prefix = b.slice(b.ref("orders", "sku"), 0, 3)
+suffix = b.slice(b.ref("orders", "sku"), -4)
+```
 
 ---
 
@@ -66,6 +78,10 @@ As Python's `text.split(separator)[index]`, but null when there is no such part.
 without the separator has one part, the whole text. An empty separator fails with
 `INVALID_EXPRESSION`.
 
+```python
+region = b.part(b.ref("orders", "sku"), "-", 1)
+```
+
 ---
 
 ## `replace`
@@ -78,6 +94,10 @@ Returns `{"op": "replace", "expr": expr, "old": old, "new": new}`.
 
 Every `old` becomes `new`, from the start of the text on. An empty `old` fails with
 `INVALID_EXPRESSION`. A result over 1 MiB fails the run with `TEXT_TOO_LONG`.
+
+```python
+spaced = b.replace(b.ref("orders", "name"), "_", " ")
+```
 
 ---
 
@@ -95,6 +115,10 @@ Returns `{"op": "pad", "expr": expr, "length": length, "fill": fill, "side": sid
 | `fill` | One character. |
 | `side` | `"start"` puts it before the text, `"end"` after. |
 
+```python
+padded_id = b.pad(b.ref("orders", "seq"), 6, "0", side="start")
+```
+
 ---
 
 ## `join_text`
@@ -109,6 +133,10 @@ Null when any value is null. Wrap one that may be missing in
 [`coalesce`](comparison-and-logic.md#coalesce). A result over 1 MiB fails the run with
 `TEXT_TOO_LONG`.
 
+```python
+key = b.join_text(b.ref("orders", "country"), b.ref("orders", "code"), separator="-")
+```
+
 ---
 
 ## Regular expressions
@@ -119,10 +147,22 @@ iresiphi.build.regex_extract(expr: dict, pattern: str, group: int = 0) -> dict
 iresiphi.build.regex_replace(expr: dict, pattern: str, replacement: str) -> dict
 ```
 
-- `pattern` and `replacement` are literal strings written in the recipe. Patterns are validated statically (`INVALID_REGEX` on syntax errors or patterns exceeding size limits).
+| Argument | Meaning |
+| --- | --- |
+| `expr` | `string` expression to inspect or modify. |
+| `pattern` | Literal regular-expression pattern validated statically (`INVALID_REGEX` on syntax errors or size overflow). |
+| `group` | Capture group index for `regex_extract` (default `0` for the whole match). |
+| `replacement` | Literal replacement text for the first match in `regex_replace`. |
+
 - `regex_match` returns `{"op": "regex_match", "expr": expr, "pattern": pattern}` (`boolean`).
 - `regex_extract` returns `{"op": "regex_extract", "expr": expr, "pattern": pattern, "group": group}` (`string`, or null when unmatched or when the capture group did not participate).
 - `regex_replace` returns `{"op": "regex_replace", "expr": expr, "pattern": pattern, "replacement": replacement}` (`string`), replacing only the first match with literal text.
+
+```python
+is_inv = b.regex_match(b.ref("orders", "ref"), r"^INV-\d{4}$")
+inv_num = b.regex_extract(b.ref("orders", "ref"), r"^INV-(\d{4})$", group=1)
+relabelled = b.regex_replace(b.ref("orders", "ref"), r"^INV-", "REF-")
+```
 
 ---
 

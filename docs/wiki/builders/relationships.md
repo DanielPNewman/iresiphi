@@ -59,7 +59,7 @@ A relationship declaration `dict`.
 ### Usage Notes
 
 - **Null keys never match**: If any equality key component in `from_keys` or `to_keys` is null, that candidate does not match.
-- **Calculated keys**: A key written as an expression reads at least one field and no aggregate. Matching runs in the local executor, so a SQLite target is neither reduced in the source nor sent keys. `validity`, `period` and `range_keys` name fields only.
+- **Calculated keys**: A key written as an expression reads at least one field and no aggregate. Matching runs in the local executor, so a PostgreSQL target is not sent keys for that relationship. `validity`, `period` and `range_keys` name fields only.
 - **Chained lookups**: `from_keys` can traverse one or more prior to-one relationships (`"mapping_rel.canonical_item"`). If an upstream bridge is ambiguous or unmatched, the downstream lookup records candidate evidence for the upstream relationship and marks the line unresolved.
 - **Agreeing duplicate candidates**: For to-one lookups, if multiple target records qualify *and agree on every field the recipe reads from that target* (including downstream keys), the lookup resolves and emits a `LOOKUP_DUPLICATE_CANDIDATES` warning with candidate evidence. If candidates disagree on any read field, the line is marked `"ambiguous"` (`LOOKUP_AMBIGUOUS`).
 - **Role-playing joins**: To join the same target twice in different roles (e.g., origin zone vs. destination zone), declare two relationships with distinct `id`s and name the desired `id` in [`ref(..., path=[...])`](../expressions/references-and-literals.md#ref).

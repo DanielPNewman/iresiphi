@@ -26,7 +26,7 @@ Every expression in Iresiphi is a portable, statically typed AST dictionary buil
 - **Static type checking**: Rust infers and validates every branch of an expression (including unselected [`case`](comparison-and-logic.md#case) branches) before execution. Type mismatches fail with `TYPE_MISMATCH`.
 - **Null propagation**: Arithmetic (`add`, `subtract`, `multiply`, `divide`), comparisons (`equal`, `less`, `less_equal`), `cast`, `quantize`, the [text operations](text.md) and the [date operations](dates.md) return null when any operand is null. Use [`is_null`](comparison-and-logic.md#is_null) and [`coalesce`](comparison-and-logic.md#coalesce) to handle nulls explicitly.
 - **No implicit coercions**: `int64` and `decimal` do not mix implicitly in arithmetic or comparisons; wrap with [`cast`](arithmetic-and-precision.md#cast) explicitly.
-- **Expression depth limit**: Expressions deeper than 256 nested nodes fail with `RESOURCE_LIMIT`.
+- **Expression depth limit**: Static validation rejects expressions deeper than 18 nested nodes (including expanded feature references) with `EXPRESSION_DEPTH`. A runtime guard also caps evaluation depth at 256 (`RESOURCE_LIMIT`).
 - **Division**: [`divide`](arithmetic-and-precision.md#divide) declares how many decimal places it keeps. Dividing by zero fails the run unless the expression declares `on_zero="null"`.
 
 ---

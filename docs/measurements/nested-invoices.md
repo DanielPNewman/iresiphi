@@ -1,5 +1,10 @@
 # Raw nested invoices, 500,000 sales
 
+> **Historical snapshot.** Recorded against commits `f19aa88` through `9e7c798` before the
+> columnar execution rewrite ([slice 7](../spec/slice-7.md#sources-held-by-column)) removed
+> streamed anchors and target spilling. The 500k fixture files are now generated on demand;
+> see [examples/store-invoice-500k-json/README.md](../../examples/store-invoice-500k-json/README.md).
+
 The [recipe](../../examples/nested_invoices.iresiphi) reads the invoice,
 product, store mapping and rate card JSON files directly. The old preparation
 step wrote an 81,892,734-byte sales projection. The native run writes only

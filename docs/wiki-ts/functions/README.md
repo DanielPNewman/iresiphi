@@ -10,13 +10,13 @@ Runtime entry points and file-binding helpers exported from `@iresiphi/node`.
 
 | Function | Signature | Purpose |
 | --- | --- | --- |
-| [`csv`](#csv) | `csv(path, {headerRow?, encoding?, delimiter?, quote?, nullTokens?, leaveOut?, dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | Bind a CSV file. |
-| [`json`](#json) | `json(path, {dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | Bind a JSON file, or JSON held in memory (array path declared on `source()`). |
+| [`csv`](#csv) | `csv(path, {headerRow?, encoding?, delimiter?, quote?, nullTokens?, leaveOut?, dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | Bind a CSV file (or list of CSV files). |
+| [`json`](#json) | `json(path, {dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | Bind a JSON file, list of files, or JSON held in memory (`Uint8Array` / parsed value). |
 | [`ndjson`](#ndjson) | `ndjson(path, {dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | Bind a newline-delimited JSON file (one JSON value per line). |
-| [`xlsx`](#xlsx) | `xlsx(path, {sheet?, range?, headerRow?, decimalQuantization?, excelDates?, leaveOut?, dateFormat?, timestampFormat?, timezone?, numberFormat?})` | Bind one sheet of an Excel workbook. |
-| [`sqlite`](#sqlite) | `sqlite(path, {table, timezone?})` | Bind one ordinary rowid table of a SQLite database. |
-| [`parquet`](#parquet) | `parquet(path, {dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | *(Experimental)* Bind a Parquet file. |
-| [`arrow`](#arrow) | `arrow(path, {dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | *(Experimental)* Bind an Arrow IPC file or stream. |
+| [`xlsx`](#xlsx) | `xlsx(path, {sheet?, range?, headerRow?, decimalQuantization?, excelDates?, leaveOut?, dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | Bind one worksheet (by name or 1-based position), named range, or Excel table (or omit both for `inspect()`). |
+| [`sqlite`](#sqlite) | `sqlite(path, {table?, timezone?}?)` | Bind one ordinary rowid table of a SQLite database (or omit `table` for `inspect()`). |
+| [`parquet`](#parquet) | `parquet(path, {dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | *(Experimental)* Bind Parquet file(s). |
+| [`arrow`](#arrow) | `arrow(path, {dateFormat?, timestampFormat?, timezone?, numberFormat?}?)` | *(Experimental)* Bind Arrow IPC file(s) or streams. |
 | [`postgres`](#postgres) | `postgres(socket, {database, user, table, schema?, timezone?, sslmode?, passwordEnv?})` | *(Experimental)* Bind one PostgreSQL table or view over TCP or a Unix socket. |
 | [`snowflake`](#snowflake) | `snowflake(config, {profile, database, table, schema?})` | *(Experimental)* Bind one Snowflake table through a connection profile. |
 | [`inspect`](#inspect) | `await inspect(file, {key?, policy?}?)` | Say what a file holds: its tables, columns, likely types, and whether a key is unique. |
@@ -27,24 +27,26 @@ Runtime entry points and file-binding helpers exported from `@iresiphi/node`.
 
 ---
 
-## File Bindings
+## Shared Binding Options
 
 Every file helper resolves relative `path` arguments against `process.cwd()` at the time of the call and returns a [`Binding`](../types/README.md#binding-and-bindings) object (`{path, adapter, settings}`).
 
-### `Files`
+### `Files` (several files as one source)
 
 ```ts
 type Files = string | readonly string[];
 ```
 
-Every helper but `sqlite` takes one path, or a list of files to read as one source in that order:
+Every file helper except `sqlite`, `postgres`, and `snowflake` accepts either a single path or a list of paths read as one source in the order given:
 
 ```ts
-rsp.csv(['sales-01.csv', 'sales-02.csv'], {headerRow: 3});
+const sales = rsp.csv(['sales-01.csv', 'sales-02.csv'], {headerRow: 3});
 ```
 
-- The options apply to every file, and the evidence of each record says which file it is in.
-- [How several files are read](../../wiki/builders/runtime-bindings-policy.md#several-files-as-one-source).
+- All options apply to every file in the list, each file has its own header, and duplicate identities across files fail with `DUPLICATE_IDENTITY`.
+- `limits.file_bytes` applies to each file individually; all other limits apply across the full list.
+- Evidence and errors locate records by 1-based file index (`file:2 record:5`), and the manifest lists each file's `fingerprint`, `bytes_read`, and `rows`.
+- Cloud object URIs (`s3://`, `gs://`, `az://`, `abfss://`) work with all six file adapters when allowed by `policy.allowed_read_uris`. A trailing `/` expands a prefix in key order (raw bindings also accept `settings: {prefix: true}` or `settings: {storage: {prefix: true}}`). Credentials come from environment variables only.
 
 ### `Formats`
 
@@ -63,18 +65,21 @@ interface NumberFormat {
 }
 ```
 
-Dates are read as `2026-12-31` and numbers as `-1234.50`. Every helper but `sqlite` takes these options for a file that writes them another way:
+By default, dates are read as `YYYY-MM-DD`, timestamps as UTC RFC 3339, and numbers as `-1234.50`.
+
+- **`dateFormat`** / **`timestampFormat`**: Explicit pattern string using `YYYY`, `YY` (always 2000–2099), `MM`, `M`, `MMM`, `MMMM`, `DD`, `D`, `HH`, `H`, `hh`, `h`, `A` (`AM`/`PM`), `mm`, `ss`, `S`, `Z`, plus literal separators. `dateFormat` validates any time part and keeps only the calendar date; `timestampFormat` preserves time and offset.
+- **`timezone`**: IANA zone name (such as `'UTC'` or `'Australia/Sydney'`) or fixed offset (`'+10:00'`) used to interpret offset-free timestamps or Excel timestamp serials.
+- **`numberFormat`**: `thousands` grouping separator, `decimal` mark (default `'.'`), ignored currency `symbol` (no digits/signs/brackets), and `negative` form (`'minus'` default, `'brackets'` for `(10)`, or `'trailing_minus'` for `10-`).
+- Pass a single value to apply to every field of that type, or an object `{fieldName: rule}` for per-field formats. Any value not matching its declared format stops the run with record and field details.
 
 ```ts
-rsp.csv('orders.csv', {
-  dateFormat: 'DD/MM/YYYY',
-  numberFormat: {thousands: ',', symbol: '$', negative: 'brackets'}, // ($1,234.50)
+const orders = rsp.csv('orders.csv', {
+  dateFormat: {sold: 'DD/MM/YYYY', paid: 'MM/DD/YYYY'},
+  timestampFormat: {loggedAt: 'YYYY-MM-DD HH:mm:ss'},
+  timezone: {loggedAt: 'Australia/Sydney'},
+  numberFormat: {amount: {thousands: ',', symbol: '$', negative: 'brackets'}},
 });
 ```
-
-- A value not written as declared stops the run, and the error names its record and field.
-- Each option applies to every field of its type, or to the fields it names: `{dateFormat: {sold: 'DD/MM/YYYY', paid: 'MM/DD/YYYY'}}`.
-- [Dates and numbers](../../wiki/builders/runtime-bindings-policy.md#dates-and-numbers) lists the parts of a pattern and what each rule reads.
 
 ### `LeaveOut`
 
@@ -84,14 +89,17 @@ type LeaveOut = {
 };
 ```
 
-The rows of a CSV file or sheet that are not records, such as totals, by what a column holds:
+Skips non-record rows in CSV files or XLSX sheets (such as totals or footer notes) by matching raw column text before parsing. Keys are file column names, `''` matches a blank cell, and skipped rows are counted in the manifest under `left_out`:
 
 ```ts
-rsp.csv('orders.csv', {leaveOut: {Invoice: {equals: ['Total', ''], starts_with: 'Printed on'}}});
+const orders = rsp.csv('orders.csv', {
+  leaveOut: {Invoice: {equals: ['Total', ''], starts_with: 'Printed on'}},
+});
 ```
 
-- A column has the name that the file gives it, and `''` is a blank cell.
-- The manifest counts the rows as `left_out`. [How rows are matched](../../wiki/builders/runtime-bindings-policy.md#rows-that-are-not-records).
+---
+
+## File Binding Functions
 
 ### `csv`
 
@@ -99,35 +107,79 @@ rsp.csv('orders.csv', {leaveOut: {Invoice: {equals: ['Total', ''], starts_with: 
 rsp.csv(
   path: Files,
   options?: {
-    headerRow?: number; // default 1
-    encoding?: string; // default UTF-8
-    delimiter?: string;
-    quote?: string;
-    nullTokens?: string[];
+    headerRow?: number; // default 1 (1-based)
+    encoding?: string; // default 'utf-8'
+    delimiter?: string; // default ',' (single ASCII byte)
+    quote?: string; // default '"' (single ASCII byte)
+    nullTokens?: string[]; // default ['\\N']
     leaveOut?: LeaveOut;
   } & Formats,
 ): Binding
 ```
 
-- Reads the column names from line `headerRow` of the file, and nothing above it.
-- Reads UTF-8 unless `encoding` names another, such as `'windows-1252'` or `'utf-16'`. [More on both](../../wiki/builders/runtime-bindings-policy.md#csv-text-above-the-header-and-other-encodings).
-- An empty cell is `null`, except in a `text()` field where it is `''` unless `''` is listed in `nullTokens`.
-- Default `nullTokens` is `['\\N']`.
+#### Arguments
+
+- **`path`** *(required)*: Path or list of paths to CSV file(s) (or cloud object URIs).
+- **`options.headerRow`** *(optional, default `1`)*: 1-based line number of the column headers; lines above it are ignored.
+- **`options.encoding`** *(optional, default `'utf-8'`)*: Character encoding (e.g. `'windows-1252'`, `'utf-16'`, `'latin-1'`).
+- **`options.delimiter`** *(optional, default `','`)*: Single ASCII byte field delimiter (e.g. `'\t'`, `';'`).
+- **`options.quote`** *(optional, default `'"'`)*: Single ASCII byte quote character (must differ from `delimiter` and cannot be a newline or backslash).
+- **`options.nullTokens`** *(optional, default `['\\N']`)*: Cell texts read as `null`. Empty cells are `null` for non-text fields and `''` for `text()` fields unless `''` is listed in `nullTokens`.
+- **`options.leaveOut`** *(optional)*: Non-record row filter ([`LeaveOut`](#leaveout)).
+- **`options.dateFormat`, `timestampFormat`, `timezone`, `numberFormat`** *(optional)*: Value parsing formats ([`Formats`](#formats)).
+
+#### Example
+
+```ts
+const rates = rsp.csv('rates.csv', {
+  headerRow: 2,
+  encoding: 'windows-1252',
+  delimiter: ';',
+  quote: '"',
+  nullTokens: ['NULL', '\\N', ''],
+  leaveOut: {Item: 'Total'},
+  dateFormat: 'DD/MM/YYYY',
+  numberFormat: {decimal: ',', thousands: '.'},
+});
+```
+
+---
 
 ### `json`
 
 ```ts
+export type JsonInput = string | Uint8Array | null | boolean | number | bigint | object;
+
 rsp.json(path: JsonInput | readonly JsonInput[], formats?: Formats): Binding
 ```
 
-- `JsonInput` is a path, a `Uint8Array` or `Buffer` with the bytes of a document, or a parsed value such as `await response.json()` returns.
-- A string is always a path. Pass JSON text as `Buffer.from(text)`.
-- A list always means several inputs, read as one source. A parsed document that is itself a list is wrapped: `rsp.json([response])`.
-- Bytes keep every digit: `rsp.json(Buffer.from(await response.arrayBuffer()))`. `JSON.parse` turns `1.10` into `1.1` and rounds integers past 2^53. A number is then read by its shortest decimal form. NaN and infinity are refused.
-- The input is copied when it is bound. [More on JSON held in memory](../../wiki/builders/runtime-bindings-policy.md#json-held-in-memory).
-- Reads a JSON file or document; the recipe's `source(..., {array, header, nested})` declares where rows live.
-- Rejects duplicate JSON keys (`DUPLICATE_JSON_KEY`).
-- `numberFormat` is for numbers held as text. A JSON number is read as it is.
+#### Arguments
+
+- **`path`** *(required)*: A file path (`string`), raw UTF-8 JSON bytes (`Uint8Array` / `Buffer`), a parsed JavaScript value (such as `await response.json()`), or an array of any of those read as one source in order.
+- **`formats`** *(optional)*: [`Formats`](#formats) for text fields (JSON numbers are read as written).
+
+#### Usage Notes
+
+- A `string` is always a file path; pass in-memory JSON text as `Buffer.from(text)`.
+- An array is always read as multiple inputs; wrap a parsed JSON array document as `rsp.json([parsedArray])`.
+- Passing raw bytes (`Buffer.from(await res.arrayBuffer())`) preserves exact decimal digits and 64-bit integers (`JSON.parse` loses trailing zeros like `1.10` and rounds integers past `2^53`). `NaN` and `Infinity` are rejected.
+- Input buffers are copied when bound; duplicate JSON object keys fail with `DUPLICATE_JSON_KEY`.
+
+#### Example
+
+```ts
+// File binding
+const invoices = rsp.json('supplier_a.json', {dateFormat: 'DD/MM/YYYY'});
+
+// In-memory bytes from an HTTP API
+const res = await fetch('https://example.com/api/orders');
+const liveOrders = rsp.json(Buffer.from(await res.arrayBuffer()));
+
+// Multiple in-memory pages
+const paged = rsp.json([page1Bytes, page2Bytes]);
+```
+
+---
 
 ### `ndjson`
 
@@ -135,42 +187,123 @@ rsp.json(path: JsonInput | readonly JsonInput[], formats?: Formats): Binding
 rsp.ndjson(path: Files, formats?: Formats): Binding
 ```
 
-- One JSON value per line; each line is one row.
-- Do not pass `array` or `header` on the `source()` (for `nested`, start from `''`).
-- Blank lines are only permitted at the end of the file; multi-line values fail with `INVALID_JSON`.
+#### Arguments
+
+- **`path`** *(required)*: Path or list of paths to newline-delimited JSON file(s) (one JSON value per line).
+- **`formats`** *(optional)*: [`Formats`](#formats).
+
+Do not set `array` or `header` on `source()` for NDJSON (for `nested`, start from `''`). Blank lines are allowed only at the end of the file; multi-line values fail with `INVALID_JSON`.
+
+#### Example
+
+```ts
+const events = rsp.ndjson('events.ndjson', {
+  timestampFormat: 'YYYY-MM-DD HH:mm:ss',
+  timezone: 'UTC',
+});
+```
+
+---
 
 ### `xlsx`
 
 ```ts
+// For run(), validate(), explain(), and inspect():
 rsp.xlsx(
   path: Files,
-  options: {
-    sheet?: string | number; // name, or 1-based position
-    range?: string; // a named range or Excel table
+  options: (
+    | {sheet: string | number; range?: string}
+    | {sheet?: undefined; range: string}
+  ) & {
     headerRow?: number; // default 1 (1-based)
     decimalQuantization?: {[field: string]: {scale: number | bigint; rounding: Rounding}};
     excelDates?: string[];
     leaveOut?: LeaveOut;
   } & Formats,
 ): Binding
+
+// For inspect() across all sheets of the workbook:
+rsp.xlsx(
+  path: Files,
+  options?: {
+    sheet?: undefined;
+    range?: undefined;
+    headerRow?: number;
+    decimalQuantization?: {[field: string]: {scale: number | bigint; rounding: Rounding}};
+    excelDates?: string[];
+    leaveOut?: LeaveOut;
+  } & Formats,
+): Unnamed
 ```
 
-- `run` needs a `sheet`, a `range`, or both. With a `range`, only its cells are read, and `headerRow` counts from its first row. See [the rules](../../preview.md#xlsx-quantization-cached-values-and-limits).
-- Without either it names the whole workbook, which only [`inspect`](#inspect) takes. `run` does not compile with it.
-- Excel stores numeric cells as binary floats; any `decimal()` field read from numeric cells must declare an entry in `decimalQuantization` (otherwise fails with `XLSX_QUANTIZATION_REQUIRED`).
-- `excelDates` lists `date()` fields stored as Excel date serials rather than as text.
-- `dateFormat` and `numberFormat` are for the cells that hold text.
-- Formulas are never evaluated; formula cells require a stored cached value (`FORMULA_CACHE_MISSING` / `FORMULA_CACHE_UNCERTAIN`), and error cells fail with `XLSX_CELL_ERROR`.
+#### Arguments
+
+- **`path`** *(required)*: Path or list of paths to `.xlsx` workbook file(s).
+- **`options.sheet`** *(required unless `range` is set)*: Exact worksheet name (`string`) or 1-based worksheet position (`number`, counting worksheets only). Combining `sheet` with `range` disambiguates sheet-scoped named ranges.
+- **`options.range`** *(required unless `sheet` is set)*: Exact name of a defined name (named range) or Excel table. Only cells inside the range are read, and `headerRow` counts from its first row.
+- **`options.headerRow`** *(optional, default `1`)*: 1-based header row index.
+- **`options.decimalQuantization`** *(optional)*: Explicit `{scale: 0..38, rounding}` rule required for any `decimal()` field stored in binary Excel numeric cells (otherwise fails with `XLSX_QUANTIZATION_REQUIRED`).
+- **`options.excelDates`** *(optional)*: List of `date()` or `timestamp()` field names stored as Excel serial date numbers (timestamp serials also require `timezone`).
+- **`options.leaveOut`** *(optional)*: Non-record row filter ([`LeaveOut`](#leaveout)).
+- **`options.dateFormat`, `timestampFormat`, `timezone`, `numberFormat`** *(optional)*: Parsing rules for text cells or offset-free timestamps ([`Formats`](#formats)).
+
+Formulas are never evaluated; formula cells require an unambiguous stored cached value (`FORMULA_CACHE_MISSING` / `FORMULA_CACHE_UNCERTAIN`), and error cells fail with `XLSX_CELL_ERROR`.
+
+#### Example
+
+```ts
+// By worksheet name with explicit numeric quantization and Excel date serials
+const enrichment = rsp.xlsx('enrichment.xlsx', {
+  sheet: 'Review',
+  headerRow: 1,
+  decimalQuantization: {amount: {scale: 2, rounding: 'half_even'}},
+  excelDates: ['validFrom'],
+});
+
+// By 1-based sheet position or Excel table / named range
+const firstSheet = rsp.xlsx('book.xlsx', {sheet: 1, headerRow: 2});
+const ordersTable = rsp.xlsx('book.xlsx', {range: 'Orders'});
+
+// Whole workbook for inspect() only (returns Unnamed)
+const summary = await rsp.inspect(rsp.xlsx('book.xlsx'));
+```
+
+---
 
 ### `sqlite`
 
 ```ts
-rsp.sqlite(path: string, options: {table: string; timezone?: string | {[field: string]: string}}): Binding
+// For run(), validate(), explain(), and inspect():
+rsp.sqlite(
+  path: string,
+  options: {table: string; timezone?: string | {[field: string]: string}},
+): Binding
+
+// For inspect() across all ordinary tables of the database:
+rsp.sqlite(
+  path: string,
+  options?: {table?: undefined; timezone?: string | {[field: string]: string}},
+): Unnamed
 ```
 
-- Reads one ordinary rowid table from a local SQLite database (views, virtual tables, and `WITHOUT ROWID` tables are rejected with `INVALID_BINDING`). Without `table` it names the whole database, which only [`inspect`](#inspect) takes.
-- Supports source-side eligibility pushdown (`policy.placement: 'prefer_source' | 'require_source'`) and lookup key transfers (`policy.transfers: 'keys'`).
-- Multiple sources bound to the same SQLite file share one immutable read snapshot.
+#### Arguments
+
+- **`path`** *(required)*: Path to a single local SQLite database file (rollback journal mode; WAL mode fails with `INVALID_SQLITE`).
+- **`options.table`** *(required for runs; omit for whole-database `inspect()`)*: Exact name of one ordinary rowid table (views, virtual tables, and `WITHOUT ROWID` tables fail with `INVALID_BINDING`).
+- **`options.timezone`** *(optional)*: IANA zone name or `±HH:MM` offset (or per-field map) for offset-free timestamp text columns.
+
+SQLite reads whole tables into the local columnar executor (no filter pushdown or key transfers). Multiple sources bound to the exact same path share one immutable in-memory image.
+
+#### Example
+
+```ts
+const orders = rsp.sqlite('sales.sqlite', {table: 'orders', timezone: 'UTC'});
+
+// Inspect every ordinary table in the database
+const dbInfo = await rsp.inspect(rsp.sqlite('sales.sqlite'));
+```
+
+---
 
 ### `parquet`
 
@@ -178,9 +311,15 @@ rsp.sqlite(path: string, options: {table: string; timezone?: string | {[field: s
 rsp.parquet(path: Files, formats?: Formats): Binding
 ```
 
-- *(Experimental)* Reads Parquet file(s) with flat column projections matched by name.
-- `dateFormat`, `timestampFormat` and `numberFormat` apply to fields stored as text. `timezone` is required for a timestamp column stored without one. Nested values and floating-point columns cannot be projected.
-- Holds the whole file in memory, twice while decoding. See the [support matrix](../../support.md#parquet-and-arrow-limits).
+*(Experimental)* Reads Parquet file(s) with flat column projections matched by name. `dateFormat`, `timestampFormat`, and `numberFormat` apply to text columns; `timezone` is required for timestamp columns stored without one. Nested values and floating-point columns cannot be projected. See the [support matrix](../../support.md#parquet-and-arrow-limits).
+
+#### Example
+
+```ts
+const sales = rsp.parquet('sales.parquet', {timezone: 'UTC'});
+```
+
+---
 
 ### `arrow`
 
@@ -188,8 +327,15 @@ rsp.parquet(path: Files, formats?: Formats): Binding
 rsp.arrow(path: Files, formats?: Formats): Binding
 ```
 
-- *(Experimental)* Reads Arrow IPC file(s) or streams with flat column projections matched by name.
-- Formats and column limits are the same as for [`parquet`](#parquet). Holds the whole file in memory. See the [support matrix](../../support.md#parquet-and-arrow-limits).
+*(Experimental)* Reads Arrow IPC file(s) or streams with flat column projections matched by name. Format options and type rules match [`parquet`](#parquet). See the [support matrix](../../support.md#parquet-and-arrow-limits).
+
+#### Example
+
+```ts
+const events = rsp.arrow('events.arrow', {timezone: 'UTC'});
+```
+
+---
 
 ### `postgres`
 
@@ -197,28 +343,70 @@ rsp.arrow(path: Files, formats?: Formats): Binding
 rsp.postgres(
   socket: string,
   options: {
-    database: string; user: string; table: string; schema?: string;
+    database: string;
+    user: string;
+    table: string;
+    schema?: string; // default 'public'
     timezone?: string | {[field: string]: string};
-    sslmode?: 'verify-full' | 'verify-ca' | 'require' | 'disable'; passwordEnv?: string;
+    sslmode?: 'verify-full' | 'verify-ca' | 'require' | 'disable';
+    passwordEnv?: string;
   },
 ): Binding
 ```
 
-- *(Experimental)* Reads one PostgreSQL table or view. `socket` is a `postgresql://` URI for TCP, or on Linux the path of a Unix socket. `schema` defaults to `'public'`.
-- TCP needs an `allowed_database_targets` entry in the policy. `sslmode` defaults to `'verify-full'` over TCP. A URI must not hold a password; `passwordEnv` names the environment variable that does.
-- [`inspect`](#inspect) reads tables and views. See the [support matrix](../../support.md#postgresql-limits).
+*(Experimental)* Reads one PostgreSQL table or view in a read-only repeatable-read transaction, supporting anchor eligibility pushdown (`policy.placement`) and lookup key transfers (`policy.transfers: 'keys'`).
+
+#### Arguments
+
+- **`socket`** *(required)*: `postgresql://` URI for TCP (never embedding a password; requires `policy.allowed_database_targets`), or Unix socket path on Linux (requires `allowed_read_roots` if explicit roots are set).
+- **`options.database`**, **`options.user`**, **`options.table`** *(required)*: Target database, role, and table/view name.
+- **`options.schema`** *(optional, default `'public'`)*: Schema name.
+- **`options.timezone`** *(optional)*: Time zone for offset-free `TIMESTAMP` columns.
+- **`options.sslmode`** *(optional)*: TLS verification mode (`'verify-full'` default over TCP; `'disable'` default over Unix sockets).
+- **`options.passwordEnv`** *(optional)*: Environment variable name holding the role password.
+
+#### Example
+
+```ts
+const items = rsp.postgres('postgresql://db.example.com:5432', {
+  database: 'analytics',
+  user: 'iresiphi_reader',
+  schema: 'public',
+  table: 'items',
+  timezone: 'UTC',
+  sslmode: 'verify-full',
+  passwordEnv: 'PG_READER_PASSWORD',
+});
+```
+
+---
 
 ### `snowflake`
 
 ```ts
 rsp.snowflake(
   config: string,
-  options: {profile: string; database: string; table: string; schema?: string},
+  options: {
+    profile: string;
+    database: string;
+    table: string;
+    schema?: string; // default 'PUBLIC'
+  },
 ): Binding
 ```
 
-- *(Experimental)* Reads one Snowflake table through a named profile in a Snowflake CLI TOML file. `schema` defaults to `'PUBLIC'`.
-- The TOML file and any key or token file it names must be under an allowed read root. See [Snowflake sources](../../snowflake.md).
+*(Experimental)* Reads one Snowflake table through a named `profile` in a Snowflake CLI TOML file (`config`). The TOML file and any private-key or OAuth token file it names must lie under an allowed read root. See [Snowflake sources](../../snowflake.md).
+
+#### Example
+
+```ts
+const txns = rsp.snowflake('/home/user/.snowflake/config.toml', {
+  profile: 'analytics',
+  database: 'FINANCE',
+  schema: 'PUBLIC',
+  table: 'TRANSACTIONS',
+});
+```
 
 ---
 
@@ -227,25 +415,45 @@ rsp.snowflake(
 ### `inspect`
 
 ```ts
-rsp.inspect(file: Binding | Unnamed, settings?: {key?: string | readonly string[]; policy?: Policy}): Promise<Contents>
+rsp.inspect(
+  file: Binding | Unnamed,
+  settings?: {
+    key?: string | readonly string[];
+    policy?: Policy;
+  },
+): Promise<Contents>
 ```
 
-Says what a file holds before there is a recipe for it, read on a worker thread with the rules a run uses.
+#### Arguments
+
+- **`file`** *(required)*: Any [`Binding`](../types/README.md#binding-and-bindings) or [`Unnamed`](../types/README.md#file-binding-and-inspection-types) workbook/SQLite handle.
+- **`settings.key`** *(optional, default `[]`)*: Column name or list of column names to test for uniqueness (for nested JSON, name outer columns with `*`, e.g. `['/invoices/*/id', '/invoices/*/lines/*/id']`).
+- **`settings.policy`** *(optional)*: [`Policy`](../types/README.md#policy-and-policyoptions) controlling read roots, limits, and `diagnostic_values` (`true` adds up to 3 `samples` per column).
+
+#### Returns
+
+`Promise<Contents>` with `{adapter, files: bigint, tables: TableContents[]}`:
+
+| `TableContents` Field | Description |
+| --- | --- |
+| `sheet`, `table`, `arrays` | Worksheet name, database table name, or JSON array pointer chain (`[]` for document root). |
+| `ranges` | Named ranges and Excel tables on a worksheet (omitted when none). |
+| `rows`, `left_out` | Record count (`bigint`) and count of rows skipped by `leaveOut`. |
+| `columns` | Array of `ColumnContents`: `name`, `reads_as` (ordered `Reading[]` with `{type, date_format?, number_format?, excel_dates?, decimal_quantization?}`), `nearly` (type matching >= 80% when only text reads all), `stored` (storage-class counts, omitted for CSV), `blank`, `distinct`, and optional `samples`. |
+| `key` | `{unique, repeated, blank, places}` when every column of `settings.key` exists on the table. |
+| `notes` | Warnings (`POSSIBLE_TOTAL`, `HEADER_ROW`, `DUPLICATE_HEADER`, `ONE_COLUMN`, `BLANK_LINE`, `UNEVEN_ROW`, `COLUMN_NOT_IN_EVERY_FILE`, `MISSING_ARRAY`, `FORMULA_CACHE_UNCERTAIN`, `SCHEMA_ONLY`), each with `{code, message, remediation, places?}`. |
+
+#### Example
 
 ```ts
-const found = await rsp.inspect(rsp.csv('sales.csv'), {key: 'Invoice'});
+const found = await rsp.inspect(rsp.csv('sales.csv'), {
+  key: 'Invoice',
+  policy: {diagnostic_values: true},
+});
 const [table] = found.tables;
 for (const column of table.columns) console.log(column.name, column.reads_as);
 console.log(table.key?.unique, table.notes);
 ```
-
-- `reads_as` lists every type that reads all values of a column, the likeliest first, with the settings the file then needs. `{type: 'decimal', number_format: {thousands: ','}}` is read with `numberFormat: {thousands: ','}`. Several can fit, and none is chosen for you.
-- Leave out the `sheet` of a workbook or the `table` of a database to look at all of them. A sheet has its named ranges and tables in `ranges`. Each level of a nested JSON file is a table, with the `arrays` that lead to it.
-- `notes` are the rows and columns that a run would refuse or might misread, such as a total, each with the setting for it.
-- The report has no values of the file, unless `policy` sets `diagnostic_values: true`. Each column then has `samples`.
-- Counts are `bigint`, as in every report.
-
-[The Python reference](../../wiki/functions/README.md#inspect) lists every part of the report, which is the same in both languages.
 
 ---
 
@@ -259,6 +467,17 @@ rsp.load(path: string): Recipe
 
 Synchronously reads a saved UTF-8 `.iresiphi` file from disk and validates it in Rust via `new Recipe(...)`. Throws Node `ENOENT`/filesystem errors for missing files or [`IresiphiError`](../classes/iresiphi-error.md) for invalid documents.
 
+#### Example
+
+```ts
+const recipe = rsp.load('orders.iresiphi');
+try {
+  console.log('loaded hash:', recipe.hash);
+} finally {
+  recipe.close();
+}
+```
+
 ---
 
 ### `plan`
@@ -267,7 +486,24 @@ Synchronously reads a saved UTF-8 `.iresiphi` file from disk and validates it in
 rsp.plan(recipe: Recipe, bindings: Bindings, policy?: Policy): Pipeline
 ```
 
+#### Arguments
+
+- **`recipe`** *(required)*: An open [`Recipe`](../classes/recipe.md) handle (snapshotted immediately).
+- **`bindings`** *(required)*: Source [`Bindings`](../types/README.md#binding-and-bindings) map.
+- **`policy`** *(optional)*: [`Policy`](../types/README.md#policy-and-policyoptions) object.
+
 Creates a deferred [`Pipeline`](../classes/pipeline.md) without opening files or running checks. Equivalent to `new rsp.Pipeline(recipe, bindings, policy)`.
+
+#### Example
+
+```ts
+const pipeline = rsp.plan(
+  recipe,
+  {orders: rsp.csv('orders.csv')},
+  {evidence: 'problems'},
+);
+console.log(pipeline.explain().bound);
+```
 
 ---
 
@@ -305,7 +541,7 @@ rsp.run(
 
 - **`recipe`** *(required)*: An open [`Recipe`](../classes/recipe.md) handle (snapshotted immediately via `recipe.toJson()`).
 - **`bindings`** *(required)*: Map of source IDs to [`Binding`](../types/README.md#binding-and-bindings) objects.
-- **`policy`** *(optional)*: [`Policy`](../types/README.md#policy-and-policyoptions) object (passed either inside `settings.policy` or as the 3rd positional argument). Without roots, the run may read only the files named in `bindings` and write only to `destination`.
+- **`policy`** *(optional)*: [`Policy`](../types/README.md#policy-and-policyoptions) object (passed either inside `settings.policy` or as the 3rd positional argument). Without roots or remote allowlists, the run may read only the files named in `bindings` and write only to `destination`.
 - **`signal`** *(optional)*: Standard Web/Node `AbortSignal` for cooperative cancellation.
 - **`destination`** *(optional)*: Path to a **new** directory for atomic bundle delivery. When omitted, results are kept in memory on the returned [`Run`](../classes/run.md).
 - **`bundleFormat`** *(optional, default `'csv'`)*: Table format when `destination` is provided: `'csv'`, `'parquet'`, or `'arrow'`. Setting a non-`'csv'` format without `destination` fails with `INVALID_BUNDLE_FORMAT`.
@@ -327,19 +563,26 @@ rsp.run(
 import * as rsp from '@iresiphi/node';
 
 const controller = new AbortController();
-const result = await rsp.run(recipe, {
-  orders: rsp.csv('orders.csv'),
-  prices: rsp.csv('prices.csv'),
-}, {signal: controller.signal});
-
+const result = await rsp.run(
+  recipe,
+  {orders: rsp.csv('orders.csv'), prices: rsp.csv('prices.csv')},
+  {signal: controller.signal},
+);
 try {
   console.log(result.status, result.rowCount('totals'));
-  for (const row of result.rows('totals')) {
-    console.log(row);
-  }
+  for (const row of result.rows('totals')) console.log(row);
 } finally {
   result.close();
 }
+
+// Bundle delivery with explicit policy and Parquet format
+const delivered = await rsp.run(
+  recipe,
+  {orders: rsp.csv('orders.csv'), prices: rsp.csv('prices.csv')},
+  {evidence: 'full_compact'},
+  {destination: '/tmp/totals-bundle', bundleFormat: 'parquet'},
+);
+delivered.close();
 ```
 
 ---
@@ -350,10 +593,19 @@ try {
 rsp.readBundle(directory: string): Promise<{[table: string]: {[column: string]: Scalar}[]}>
 ```
 
-Asynchronously reads every table of a committed bundle directory written by `run(..., {destination})` or `pipeline.run(destination)`.
+#### Arguments
 
-- Returns an object mapping each output table name (plus system tables prefixed with `_`, such as `_reconciliation`, `_evidence`, `_candidate_evidence`, `_detail_evidence`, `_allocation_evidence`, `_duplicate_evidence`) to an array of exact row objects matching [`Run.rows()`](../classes/run.md#rows).
-- **Edge cases**: Holds all rows of all tables in memory. Passing a non-string argument throws [`IresiphiError`](../classes/iresiphi-error.md) (`INVALID_ARGUMENT`); missing, uncommitted, or corrupt bundles reject with `IresiphiError`.
+- **`directory`** *(required)*: Path to a committed bundle directory written by `run(..., {destination})` or `pipeline.run(destination)`.
+
+Asynchronously reads every output table (plus system tables such as `_reconciliation`, `_evidence`, `_candidate_evidence`, `_detail_evidence`, `_allocation_evidence`, `_duplicate_evidence`) into exact row objects matching [`Run.rows()`](../classes/run.md#rows). Holds all rows of all tables in memory; missing, uncommitted, or corrupt bundles reject with [`IresiphiError`](../classes/iresiphi-error.md).
+
+#### Example
+
+```ts
+const tables = await rsp.readBundle('/tmp/totals-bundle');
+console.log('totals rows:', tables.totals.length);
+console.log('reconciliation:', tables._reconciliation);
+```
 
 ---
 
@@ -361,4 +613,4 @@ Asynchronously reads every table of a committed bundle directory written by `run
 
 - [`Run`](../classes/run.md). Reading in-memory rows, batches, schema, and evidence.
 - [`Pipeline`](../classes/pipeline.md). Reusable deferred execution.
-- [`Policy` & `Binding` types](../types/README.md). Policy limits, placement, transfers, and spill directory.
+- [`Policy` & `Binding` types](../types/README.md). Policy limits, placement, and transfers.

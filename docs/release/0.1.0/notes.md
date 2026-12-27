@@ -48,8 +48,30 @@ run each stage yourself or keep intermediate datasets.
 - Added `timestamp` values, regular-expression functions, date and timestamp parts and
   truncation, `median` and `percentile` order statistics, `graduated` tier pricing,
   partitioned `window` outputs, daily/weekly/quarterly/custom population calendars,
-  `evidence: "full_compact"`, Parquet and Arrow IPC bundle delivery, and a native
-  disk-backed sort-merge join replacing DataFusion.
+  `evidence: "full_compact"`, Parquet and Arrow IPC bundle delivery, in-memory JSON
+  bindings (`rsp.json` with bytes or parsed values), and XLSX selection by 1-based sheet
+  position, named range, or Excel table.
+- Moved all reading and calculation to unified columnar readers (including cloud object
+  files) and in-memory columnar storage and lookup search ([slice 7](../../spec/slice-7.md#sources-held-by-column)).
+  This replaced DataFusion, the row-by-row engine, source streaming and spilling, the
+  disk-backed lookup join (`engine_join.rs` / `policy.spill_directory` / `SPILL_NO_SPACE`),
+  `limits.target_bytes`, and the 32-shard `KeyIndex`. Policies setting `target_bytes` or
+  `spill_directory` now fail with `INVALID_POLICY`, and manifest `sources` entries no
+  longer emit `streamed`, `spilled`, or `periods`.
+- Removed SQLite filter pushdown, co-located target reduction, and SQLite key transfers
+  so SQLite always reads whole ordinary rowid tables into the local columnar executor
+  ([sqlite.md](../../sqlite.md)); source placement and key transfers now apply to remote
+  PostgreSQL bindings (and eligibility planning to Snowflake). Also removed unwired
+  `AzureSql`, `Mssql`, and `Onelake` adapter stubs.
+- Sized default byte and row limits from available memory (including Linux cgroup v2
+  limits minus reclaimable cache), with a 16 MiB floor and 256 MiB / 1M-row fallback.
+- Output `eligibility` now refuses detail totals and aggregates in every case
+  (`UNSUPPORTED_OPERATION`), even when a column computes the same total.
+- Simplified cloud storage and Snowflake binding settings: cloud credentials and
+  endpoints come from environment variables only (leaving only optional `prefix: true`
+  or `storage: {"prefix": true}` on object-reading file adapters), and Snowflake bindings
+  accept only `profile`, `database`, `schema`, `table`, and `timezone` (auth settings
+  live in the profile TOML).
 
 ## Experimental
 
@@ -63,6 +85,8 @@ skip tests requiring PyArrow, a live database, or a cloud store.
 
 ## Known limits
 
+- All sources of a run are held by column in memory within `limits.retained_bytes`, and
+  lookup search runs in memory within `limits.engine_bytes` (no disk spill).
 - The Parquet decoder's own buffers aren't counted against the memory limits, and a
   stack of outputs holds its rows in memory.
 - Only local files and local SQLite are release-supported; remote stores, cloud URIs,

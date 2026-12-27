@@ -186,6 +186,92 @@ rsp.in_period(date, period, *, calendar)
 rsp.graduated(quantity, *, lower, upper, rate, bounds, scale, rounding="half_even")
 ```
 
+| Argument | Meaning |
+| --- | --- |
+| `date`, `period`, `calendar` | For `in_period`: date field on the joined source, `rsp.period()` field on the population, and calendar (`"day"`, `"month"`, `"quarter"`, `"custom"`, or `{"week": {"start": "monday"}}`). |
+| `quantity` | Numeric `Expr` on the anchor record to split across bands. |
+| `lower`, `upper`, `rate` | Direct field references on the `.details()` tier schedule (`upper` may be nullable for an open top band). |
+| `bounds` | Band endpoint convention: `"half_open"`, `"inclusive"`, `"upper_inclusive"`, or `"exclusive"`. |
+| `scale`, `rounding` | Decimal places (`0` to `38`) and rounding mode (`"half_even"`, `"toward_zero"`, `"ceiling"`, or `"away_from_zero"`). |
+
+`usage.csv`:
+
+```csv usage.csv
+id,store,plan,booked,qty
+u1,a,std,2026-02-10,15
+```
+
+`tiers.csv`:
+
+```csv tiers.csv
+id,plan,lo,hi,rate
+t1,std,0,10,5.00
+t2,std,10,,3.00
+```
+
+```python
+class StoreQuarter(Store):
+    quarter = rsp.period()
+
+
+class Usage(rsp.Record, identity="id"):
+    id = rsp.text()
+    store = rsp.text()
+    plan = rsp.text()
+    booked = rsp.date()
+    qty = rsp.decimal()
+
+
+class Tier(rsp.Record, identity="id"):
+    id = rsp.text()
+    plan = rsp.text()
+    lo = rsp.decimal()
+    hi = rsp.decimal(nullable=True)
+    rate = rsp.decimal()
+
+
+usage = rsp.source("usage", Usage)
+tiers = rsp.source("tiers", Tier)
+store_q = rsp.population("store_q", StoreQuarter, each=stores, periods=["2026-Q1"], calendar="quarter")
+q_usage = store_q.details(
+    usage,
+    on={"store": store_q.id},
+    when=rsp.in_period(usage.booked, store_q.quarter, calendar="quarter"),
+)
+schedule = usage.details(tiers, on={"plan": usage.plan})
+charges = rsp.output("charges", one_row_per=usage, columns={
+    "id": usage.id,
+    "charge": rsp.graduated(
+        usage.qty,
+        lower=schedule.lo,
+        upper=schedule.hi,
+        rate=schedule.rate,
+        bounds="half_open",
+        scale=2,
+    ),
+})
+q_totals = rsp.output("q_totals", one_row_per=store_q, columns={
+    "store": store_q.id,
+    "quarter": store_q.quarter,
+    "qty": q_usage.qty.sum(),
+})
+with rsp.run(
+    rsp.recipe("Quarters and tiers", [charges, q_totals]),
+    {"stores": files["stores"], "usage": rsp.csv("usage.csv"), "tiers": rsp.csv("tiers.csv")},
+) as result:
+    for row in result.rows("charges"):
+        print("charge", row["id"], row["charge"])
+    for row in result.rows("q_totals"):
+        print("q", row["store"], row["quarter"], row["qty"])
+```
+
+```text
+charge u1 65.00
+q a 2026-Q1 15
+q b 2026-Q1 None
+q c 2026-Q1 None
+```
+
 ---
 
 ## See Also

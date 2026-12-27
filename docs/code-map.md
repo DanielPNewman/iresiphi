@@ -76,18 +76,21 @@ what only follows from another:
 
 The remaining steps are the body of `execute` in `src/engine.rs`.
 
-**3. Read the sources.** `placement.rs` decides which anchor eligibility filters and
-lookup key transfers a remote database source (PostgreSQL) can apply itself.
-`adapters/materialize.rs` then reads every source into columns:
-the values of a field one after another. The result is a `HeldRows` for each, from
+**3. Read the sources.** `placement.rs` decides which anchor eligibility filters
+(PostgreSQL and Snowflake) and lookup key transfers (PostgreSQL) a remote database source
+can apply itself (`snowflake.rs` does not yet execute planned filters at runtime).
+`engine/reading.rs` calls `adapters::read_for_run` (`adapters/materialize.rs`), records
+access and parse timings, and checks data types and pushed eligibility.
+`adapters/materialize.rs` reads every source into columns, with the values of each field
+stored one after another. The result is a `HeldRows` for each, from
 `src/held.rs`. It stays in memory for the whole run, and the columns of all sources together
 have to fit in `limits.retained_bytes`.
 
-Files are read by `adapters/by_column.rs`, all of them on every thread of the run:
+Files (local and cloud object storage) are read by `adapters/by_column.rs`, all of them on every thread of the run:
 
 - `by_column/json.rs` with `json/`, `csv.rs` with `cells.rs`, `sheet.rs`, `arrays.rs` (Parquet and Arrow)
-  and `tables.rs` (SQLite) read the formats, `takes.rs` says which field goes into which
-  column, and `checks.rs` checks the identities and limits.
+  and `tables.rs` (SQLite) read the formats, `scan.rs` provides byte-block scanning helpers,
+  `takes.rs` says which field goes into which column, and `checks.rs` checks the identities and limits.
 - `large_files.rs` shares one large file out over several threads, and `joining.rs` makes the
   table of a source from the parts that they read.
 - For a workbook, `workbook.rs` asks Calamine which parts of the package count and how styles
@@ -110,8 +113,10 @@ reported, whichever thread was faster. `joining.rs` and
   value that the notes have no case for, and `json/scalars.rs` the ones without others inside.
 - `arrays.rs` takes whole columns of a Parquet or Arrow file with nothing wrong in it, and
   `arrays/by_record.rs` reads any other from its start.
-- `tables.rs` takes the records of a table from the pages of the file, and `tables/by_record.rs`
-  asks SQLite for those of a view, or of a table that has anything unusual in it.
+- `tables.rs` takes the records of an ordinary rowid table from the pages of the file, and
+  `tables/by_record.rs` asks SQLite to query any ordinary table that has something unusual
+  (generated columns, non-UTF-8 encoding, negative rowids, floats/blobs, or errors). Views,
+  virtual tables, and `WITHOUT ROWID` tables are rejected.
 - `sheet.rs` takes the values of a column of a sheet at a time. When it meets anything invalid or
   unusual, `sheet/by_record.rs` reads the workbook through Calamine from its start.
 - `one_by_one.rs` puts the records that are read one at a time into the columns, and keeps what
@@ -247,8 +252,8 @@ the finished directory into place in one step.
 | `adapters/contents.rs`, `contents_table.rs`, `readings.rs` | `inspect`: what a file holds when there is no recipe. Going through its tables, collecting each, and trying every type and format on a column |
 | `adapters/cloud_auth.rs`, `cloud_store.rs` | Remote allowlists, credentials, ordered prefix expansion, and bounded cloud object reads |
 | `adapters/budgets.rs`, `snapshots.rs` | Limits that sources share, and files that several sources read |
-| `adapters/temporary_files.rs` | The temporary files of a relationship whose keys do not fit in `limits.engine_bytes` |
 | `adapters/xlsx_package.rs`, `xlsx_settings.rs`, `xlsx_place.rs`, `xlsx_values.rs` | Checking a workbook, its settings, which cells it reads, and their values |
+| `engine/reading.rs` | Calling `adapters::read_for_run`, recording access and parse timings, and checking data types and pushed eligibility |
 | `engine/totals.rs` | Totals of every numeric column |
 | `engine/unwritten.rs` | Stopping workers once evidence is certain to exceed its limit |
 
@@ -275,7 +280,7 @@ the finished directory into place in one step.
   handle's value in a `Guarded`, and builds errors and Python objects after it returns.
   An iterator claims its next records under the lock and copies them afterwards.
 
-The [Snowflake customer/month example](../examples/snowflake_customer_month.py) reads synthetic transactions through a named Snowflake CLI profile and compares the local run with the existing CSV fixture. Run it with `python examples/snowflake_customer_month.py --connection PROFILE`.
+The [Snowflake customer/month example](../examples/snowflake_customer_month.py) reads synthetic transactions through a named Snowflake CLI profile and compares the local run with the existing CSV fixture. Run it with `python examples/snowflake_customer_month.py --connection PROFILE --native-config PATH`.
 
 ## Tests
 
@@ -319,7 +324,7 @@ are in [the comparison](measurements/tools.md).
 | Subject | Contract |
 | --- | --- |
 | Populations and allocation | [slice-2](spec/slice-2.md) |
-| SQLite, and filtering inside it | [slice-3](spec/slice-3.md), [slice-4](spec/slice-4.md) |
+| SQLite sources (and historical SQLite placement) | [slice-3](spec/slice-3.md), [slice-4](spec/slice-4.md) |
 | Sending keys to a database | [slice-5](spec/slice-5.md) |
 | What evidence a run records | [slice-6](spec/slice-6.md) |
 | Batches, columns and memory | [slice-7](spec/slice-7.md) |

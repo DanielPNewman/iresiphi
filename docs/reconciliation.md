@@ -308,5 +308,5 @@ Each `_evidence` record preserves the anchor line's `source` reference (binding 
 - Connect sources at different grains in three scenarios in the [dataset modeling guide](modeling.md).
 - See the full support matrix, limits, and adapter behavior in the [developer preview guide](preview.md).
 - Build a population across periods and allocate amounts with the [allocation guide](allocation.md).
-- Bind tables and run filters at the source with the [SQLite guide](sqlite.md).
+- Bind ordinary rowid tables from a local database file with the [SQLite guide](sqlite.md).
 - Build and run recipes from Node 22 or 24 with the [Node.js guide](node.md).

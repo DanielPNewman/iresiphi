@@ -4,7 +4,7 @@
 
 Save the recipe as a reviewable `.iresiphi` document. Bind it to files or tables, validate it, and run its declared outputs directly from those sources. Iresiphi handles the execution stages. You can rebind the same recipe for fresh data that fits its declared source structure without maintaining intermediate datasets or running each stage yourself. Output evidence helps you trace results and identify unresolved records.
 
-Author recipes in Python or TypeScript and run them with the shared Rust core. Iresiphi 0.1.0 is an unpublished developer preview, so install it from a source checkout (or from a release wheel). The [quickstart](docs/quickstart.md) goes from a clean install to finished tables from a public API. The [support matrix](docs/support.md) lists the supported platforms, sources and limits.
+Author recipes in Python or TypeScript and run them with the shared Rust core. Iresiphi 0.1.0 is an unpublished developer preview, so install it from a source checkout (or from a release wheel). The [quickstart](docs/quickstart.md) goes from a clean install to finished tables from a public API. The [support matrix](docs/support.md) lists the supported platforms, sources and limits. For complete API documentation covering every class, method, property, parameter and example, see the separate [Python developer reference](docs/wiki/README.md) and [TypeScript / Node.js developer reference](docs/wiki-ts/README.md).
 
 ## Install
 
@@ -314,18 +314,25 @@ Parquet (`rsp.parquet(path)`), Arrow IPC (`rsp.arrow(path)`), Python dataframes 
 
 A run reads the files you name and no others. Give it a `destination` to write the results to a new directory instead of keeping them in memory. To restrict a service to certain directories, or to change the resource limits, pass a [policy](docs/wiki/builders/runtime-bindings-policy.md#policy).
 
+## Developer API reference
+
+The Python and TypeScript API references live in separate locations. Each documents every exported class, method, property, function, parameter and usage example:
+
+- [Python developer reference](docs/wiki/README.md) ([all symbols A-Z](docs/wiki/all-symbols.md), [classes](docs/wiki/classes/README.md), [functions](docs/wiki/functions/README.md), [builders](docs/wiki/builders/README.md), [expressions](docs/wiki/expressions/README.md), [exceptions](docs/wiki/exceptions/README.md)).
+- [TypeScript / Node.js developer reference](docs/wiki-ts/README.md) ([all symbols A-Z](docs/wiki-ts/all-symbols.md), [classes](docs/wiki-ts/classes/README.md), [writing a recipe](docs/wiki-ts/writing/README.md), [functions & file bindings](docs/wiki-ts/functions/README.md), [types & document schema](docs/wiki-ts/types/README.md)).
+
 ## Where to go next
 
 - [Quickstart](docs/quickstart.md) installs the package and walks through the example above.
 - [One recipe, every month's files](docs/monthly-files.md) saves a freight invoice recipe, runs it on monthly files, traces what did not resolve, and repairs it when a file changes shape.
-- [Write a recipe in Python](docs/authoring.md) covers summaries, detail rows, populations, stacks and allocation. The [Python reference](docs/wiki/README.md) documents every exported symbol with runnable examples.
-- [Node.js bindings](docs/node.md) and the [TypeScript reference](docs/wiki-ts/README.md) cover the same workflow in TypeScript.
+- [Write a recipe in Python](docs/authoring.md) covers summaries, detail rows, populations, stacks and allocation.
+- [Node.js bindings](docs/node.md) covers building, testing and running recipes from Node 22 or 24.
 - [Use the Rust crate](docs/rust.md) covers loading, validating, explaining and running recipes directly from Rust.
 - [Larger examples](examples/authoring) include [an invoice review for two suppliers](examples/authoring/invoice_review.py), [stacked freight layouts](examples/authoring/stacked_freight.py) and four more recipes. The [TypeScript versions](bindings/node/examples) compile to the same recipes and hashes.
 - [Trace a result back to its inputs](docs/reconciliation.md) through the evidence a run records.
 - [Dataset modeling guide](docs/modeling.md) explains grain, relationships and status in three scenarios.
 - [Explicit populations and allocation](docs/allocation.md) explains calendar-month populations, completeness and conservation-checked allocation.
-- [SQLite sources and placement](docs/sqlite.md) covers reading SQLite tables, source-side filtering and key transfers.
+- [SQLite sources](docs/sqlite.md) covers reading ordinary rowid tables from SQLite files.
 - [Support matrix](docs/support.md) states what the release supports and how each claim is checked; the [preview guide](docs/preview.md) describes every feature and limit.
 - [Recipe documents and builders](docs/builders.md) is for writing the `.iresiphi` document directly from Python dictionaries.
 - [Releasing](docs/release.md) covers qualification, the rehearsal, publishing and yanking. The [0.1.0 records](docs/release/0.1.0/README.md) hold the evidence.
@@ -349,10 +356,9 @@ Iresiphi with four threads, and used more memory. On 1.7 million score lines, Ir
 empty totals. The [comparison](docs/measurements/tools.md) has the method, every figure, what
 is not this fast, and when to use which.
 
-## Benchmarks over time
+## Benchmarks over time (historical, December 2026)
 
-The chart follows the standard 100,000-line invoice fixture through the
-December performance reviews. Each bar measures elapsed time to read the
+These measurements record the December 2026 performance reviews of the earlier row-by-row engine, before the columnar rewrite measured in [the DuckDB and dbt comparison](docs/measurements/tools.md) above. The chart follows the standard 100,000-line invoice fixture through those reviews. Each bar measures elapsed time to read the
 sources, reconcile the invoices, and write the bundle on x86_64.
 
 ![Standard invoice workload, in milestone order: 9.837, 5.00, 4.882, 2.20, 2.338, and 1.885 seconds](docs/measurements/invoice-benchmark-history.svg)
@@ -363,7 +369,7 @@ reran the December baseline and the two latest points together using disk
 for temporary files. The median fell from 9.837 s at the December baseline
 to 2.338 s before that change and 1.885 s after it.
 
-Sources: [parallel reads](https://github.com/andrew3stedall/iresiphi/pull/92),
+The four milestone pull requests were [parallel reads](https://github.com/andrew3stedall/iresiphi/pull/92),
 [parallel decoding](https://github.com/andrew3stedall/iresiphi/pull/93),
 [one-pass XLSX path](https://github.com/andrew3stedall/iresiphi/pull/96),
 and [XLSX reader comparison](https://github.com/andrew3stedall/iresiphi/pull/98).
@@ -373,23 +379,23 @@ The standard fixture has one rate per supplier. A separate benchmark with
 1.80 s (12.6× faster) after the date join changed. That benchmark also times the entire
 bundle. See the [date-qualified join measurements](docs/measurements/temporal-join.md).
 
-### Detailed date-qualified join measurements
+### Historical date-qualified join measurements
 
-The benchmark task is a complete invoice reconciliation: read JSON, CSV and
-XLSX inputs, match 100,000 invoice lines against date-qualified rate histories,
-build results and evidence, and write a bundle. Each figure is wall time for
+This benchmark ran a complete invoice reconciliation on the December 2026 engine, reading JSON, CSV and
+XLSX inputs, matching 100,000 invoice lines against date-qualified rate histories,
+building results and evidence, and writing a bundle. Each figure is wall time for
 the full `run_bundle` operation on the recorded x86_64 runner; the experimental
 join trials used the same release binary with the sweep path switched off or on.
 
 | Measurement | Task / fixture | Full bundle time |
 | --- | --- | ---: |
-| Original invoice fixture | 100,000 lines, one rate per supplier | 2.15 s current path; 2.03 s sweep with reuse |
+| Original invoice fixture | 100,000 lines, one rate per supplier | 2.15 s before sweep; 2.03 s sweep with reuse |
 | Longer rate history | 100,000 lines, 256 versions per supplier, one probe date | 4.49 s; 2.19 s |
 | Long rate history | 100,000 lines, 2,048 versions per supplier, one probe date | 23.59 s; 2.17 s |
 | Shuffled dates | 100,000 lines, 2,048 versions per supplier | 23.93 s; 1.96 s |
 | Overlaps and gaps | 100,000 lines, 2,047 versions per supplier | 23.93 s; 1.96 s |
 
-Times are shown as current path, then sweep with reuse. The long-history fixtures
+Times are shown before the sweep, then with the sweep and reuse enabled. The long-history fixtures
 show the cost of scanning many versions per lookup. The sweep reduced complete
 bundle time by up to 12.2× while preserving CSVs, schema, diagnostics and
 totals. The original fixture has short histories and changed little. These are
@@ -418,7 +424,7 @@ to run the same class of task.
 
 The Node.js 22 and 24 bindings are [built from source](docs/node.md).
 
-[SQLite sources and source placement](docs/sqlite.md) covers running an eligibility filter at the source and sending lookup keys to a SQLite target.
+[SQLite sources](docs/sqlite.md) covers reading ordinary rowid tables from SQLite files into the local executor.
 
 The 0.1.0 Rust/Python developer preview is implemented but has not been published
 to crates.io or PyPI. The [support matrix](docs/support.md) states what a release

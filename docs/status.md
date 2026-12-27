@@ -41,6 +41,13 @@ checks run locally on x86_64. [Current check jobs](ci.md)
 
 ## Slice 3: SQLite source and source placement
 
+> **Historical note.** SQLite anchor eligibility pushdown, Slice 4 co-located target
+> reduction, and Slice 5 SQLite key transfers were later removed so SQLite always reads
+> whole tables into the local columnar executor ([sqlite.md](sqlite.md)). Anchor
+> eligibility pushdown and lookup key transfers now apply to remote PostgreSQL sources
+> (and eligibility planning to Snowflake). The sections below preserve Slices 3 through 5
+> as originally delivered.
+
 [docs/spec/slice-3.md](spec/slice-3.md) adds a SQLite table as a source and lets an
 output's anchor eligibility run at that source under `policy.placement`
 ([sqlite.md](sqlite.md)). It is implemented with tests in `tests/sqlite.rs`. The
@@ -223,17 +230,20 @@ Its customers stay under the default budget and are held.
 After Slice 7, development completed all five steps of the [roadmap](roadmap.md)
 and extended the recipe language, adapters, and delivery engine:
 
-- **Native disk join and performance.** Replaced DataFusion with a native
-  disk-backed sort-merge join (`src/engine/engine_join.rs`), added parallel
-  32-shard key indexing, switched Python/Node/example builds to `mimalloc`, and
-  raised default row, cell, candidate-pair, and output-byte limits.
-- **Sources held by column.** Every source is read into columns, and lookups, lines,
-  groups, windows and allocations are calculated on those many records at a time
-  ([slice 7](spec/slice-7.md#sources-held-by-column)). This replaced the calculation of
-  one record after another, and with it the streaming and spilling of sources.
-  `tests/by_column.rs` compares random recipes with what the earlier calculation gave.
-  The [comparison](measurements/tools.md) has the figures.
-- **File bindings and inspection.** Added `inspect`, `date_format`,
+- **Columnar storage, unified readers, and columnar lookup search.** Every source
+  (including cloud object files) is read into columns by one unified reader per format,
+  and lookups, lines, groups, windows and allocations run on those columns many records
+  at a time ([slice 7](spec/slice-7.md#sources-held-by-column)). This replaced DataFusion,
+  the earlier row-by-row engine, source streaming and spilling, the disk-backed lookup
+  join (`engine_join.rs` / `policy.spill_directory`), the 32-shard `KeyIndex`, and SQLite
+  pushdown/co-located reduction/key transfers. Default byte and row limits now scale from
+  available memory (and Linux cgroup v2 limits minus reclaimable cache), and Python/Node/example
+  builds use `mimalloc`. `tests/by_column.rs` and `src/adapters/reader_cases/` compare
+  random recipes and files against frozen digests. The [comparison](measurements/tools.md)
+  has the figures.
+- **File bindings and inspection.** Added `inspect`, in-memory JSON bindings
+  (`rsp.json` with bytes or parsed values, and the live FPL [quickstart](quickstart.md)),
+  XLSX sheet position, named ranges, and Excel tables, `date_format`,
   `timestamp_format`, `timezone`, `number_format`, CSV `encoding`/`header_row`/`leave_out`,
   and multi-file source bindings.
 - **Language and grain features.** Added `timestamp`, regex functions, date and
@@ -255,8 +265,7 @@ and extended the recipe language, adapters, and delivery engine:
 
 The broad product specification
 [#1](https://github.com/andrew3stedall/iresiphi/issues/1) remains a roadmap
-umbrella. Still deferred: Azure SQL / MSSQL / OneLake connectors (currently
-unwired `Adapter` stubs returning `UNSUPPORTED_CAPABILITY`), general Snowflake
+umbrella. Still deferred: Azure SQL / MSSQL / OneLake connectors, general Snowflake
 pushdown and remote execution, Spark dataframes, remote staging and wider hybrid
 execution, cloud bundle sinks, and published packages on PyPI, npm, and crates.io.
 

@@ -19,7 +19,7 @@ iresiphi.Pipeline(recipe: Recipe, bindings: dict, policy: dict | None = None) ->
 #### Arguments
 
 - **`recipe`** *(required)*: An open [`Recipe`](recipe.md) handle.
-- **`bindings`** *(required)*: The file for each source, by source ID: what [`json`, `ndjson`, `csv`, `xlsx` or `sqlite`](../builders/runtime-bindings-policy.md#json-ndjson-csv-xlsx-and-sqlite) returns.
+- **`bindings`** *(required)*: The file or source binding for each source, by source ID: what [`json`, `ndjson`, `csv`, `xlsx`, `sqlite`](../builders/runtime-bindings-policy.md#json-ndjson-csv-xlsx-and-sqlite), an experimental helper (`parquet`, `arrow`, `arrow_table`, `postgres`, `snowflake`), or [`build.binding`](../builders/runtime-bindings-policy.md#binding) returns (`json` also accepts in-memory bytes or parsed values).
 - **`policy`** *(optional)*: What the run may read and write, and its limits, from [`policy`](../builders/runtime-bindings-policy.md#policy). Omit it, or give one without roots, to allow the files in `bindings` and the `destination` and nothing else.
 
 #### Returns
@@ -127,7 +127,7 @@ pipeline.run(
 
 #### Arguments
 
-- **`destination`** *(required)*: Path to a **non-existent** directory inside an `output_roots` directory permitted by `policy`.
+- **`destination`** *(required)*: Path to a **non-existent** directory (inside `policy["allowed_output_roots"]` when `policy` lists roots).
 - **`cancel`** *(optional)*: A [`CancellationToken`](cancellation-token.md) for cooperative cancellation.
 - **`bundle_format`** *(keyword-only, optional, default `"csv"`)*: Table format for the committed bundle: `"csv"`, `"parquet"`, or `"arrow"`. Any other value raises [`IresiphiError`](../exceptions/iresiphi-error.md) (`INVALID_BUNDLE_FORMAT`).
 
@@ -161,7 +161,7 @@ print(tables["totals"])
 - **Closed recipe passed to constructor**: `Pipeline(recipe, bindings, policy)` snapshots `recipe` via `Recipe.from_json(recipe.to_json())` immediately; passing a closed `Recipe` raises [`HandleClosedError`](../exceptions/handle-closed-error.md) right away. Closing the original `recipe` *after* constructing the `Pipeline` is safe.
 - **Live files on re-run**: Calling `pipeline.collect()` or `pipeline.run(dest)` multiple times re-reads the current files on disk each time; it does not cache source data between runs.
 - **Fresh `destination` per `run()`**: Because `destination` must not already exist, repeated calls to `pipeline.run(destination)` must use a new path each time.
-- **Memory model**: `collect()` retains output tables in memory inside the returned [`RunResult`](run-result.md); `run(destination)` streams output rows to the bundle on disk and retains none.
+- **Memory model**: Both `collect()` and `run(destination)` hold all source columns in memory for the run within `limits["retained_bytes"]`. `collect()` also retains output tables and evidence in memory inside the returned [`RunResult`](run-result.md); `run(destination)` streams output rows to the bundle on disk and retains none.
 
 ---
 

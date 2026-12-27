@@ -44,9 +44,9 @@ python3 scripts/generate_store_invoice_fixture.py /tmp/store-invoice-full \
 
 The generator uses only Python's standard library and a fixed seed. The full
 output is intentionally generated on demand. At 5 million sales lines, its
-sales-line file exceeds the default 256 MiB `file_bytes` and `input_bytes`
-limits (which the generator does not raise), and its four lookups exceed the
-default `anchor_rows` (1 million) and `candidate_pairs` (10 million) limits.
+sales-line file and four lookups can exceed default limits on smaller machines
+(default byte and row limits scale from available memory, with a 256 MiB / 1M row
+fallback; the generator does not raise `file_bytes` or `input_bytes`).
 Raise `file_bytes` and `input_bytes` in the generated `policy.json` alongside
 the generated `anchor_rows`, `candidate_pairs`, `output_bytes`, and
-`retained_bytes` limits before running the full-scale fixture.
+`retained_bytes` limits when needed before running the full-scale fixture.

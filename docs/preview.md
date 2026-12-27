@@ -109,9 +109,10 @@ sources of a run stay in memory until it ends, and together they have to fit in
 `limits.retained_bytes`. A run whose sources take more stops with `RESOURCE_LIMIT` and names
 that limit. Raise it for larger sources.
 
-JSON, NDJSON, CSV, XLSX, Parquet, Arrow and SQLite files, and JSON documents in memory, are
-read straight into columns on several threads. These are read one record at a time
-instead, into the same columns. That takes longer and gives the same results:
+JSON, NDJSON, CSV, XLSX, Parquet, Arrow and SQLite files (including cloud object storage
+files), and JSON documents in memory, are read straight into columns on several threads.
+These are read one record at a time instead, into the same columns. That takes longer and
+gives the same results:
 
 - a table in PostgreSQL or Snowflake;
 - an XLSX sheet with an error in a cell, or with names of XML elements that have a prefix,
@@ -132,7 +133,7 @@ The policy sets allowed read and output roots and admission limits. When limits 
 
 | Limit (`policy.limits`) | Default | What it bounds |
 | --- | --- | --- |
-| `engine_bytes` | Byte budget | Memory for the lookup joins, including building a lookup's key index. If the index and matches exceed the budget, the run stops with `RESOURCE_LIMIT`. |
+| `engine_bytes` | Byte budget | Memory for lookup joins, including columnar key partitioning and match buffers. If lookup search or match buffers exceed the budget, the run stops with `RESOURCE_LIMIT`. |
 | `file_bytes` | Byte budget | One input file, counted while reading |
 | `input_bytes` | Byte budget | All encoded input of a run |
 | `xlsx_bytes` | 256 MiB | Actual decompressed bytes of all XLSX parts |
@@ -147,12 +148,12 @@ The policy sets allowed read and output roots and admission limits. When limits 
 | `retained_bytes` | Byte budget | The memory of all sources together, and memory results (a bundle run retains no results), the entries of allocations, and the rows of an output that a later output still has to read |
 | `batch_rows` | 8,192 | Rows per batch |
 | `batch_bytes` | 16 MiB | Decoded bytes per batch of results in Python, and per batch read from PostgreSQL or Snowflake |
-| `transfer_keys` | 10,000 | Key values one transfer may send to a lookup target (see [key transfer](sqlite.md#key-transfer-to-a-lookup-target)); never more than 32,766 |
+| `transfer_keys` | 10,000 | Key values one transfer may send to a PostgreSQL lookup target (see [PostgreSQL sources](#postgresql-sources) and [slice 5](spec/slice-5.md)); never more than 32,766 |
 | `connect_timeout_secs` | 15 s (optional) | Connection timeout for remote database and cloud adapters (minimum 1 s) |
 | `statement_timeout_secs` | 60 s (optional) | Statement or request timeout for remote database and cloud adapters (minimum 1 s) |
 
 
-A run that exceeds a limit fails with `RESOURCE_LIMIT` and publishes nothing. Each execution context runs one run at a time, and another attempt gets `RUN_BUSY`. Independent sources are read, large files decoded, large key indexes sharded (32 shards), output lines built and groups reduced on worker threads, up to six for each of those jobs (fewer on smaller machines); the bundle, limits and diagnostics are the same as on one thread.
+A run that exceeds a limit fails with `RESOURCE_LIMIT` and publishes nothing. Each execution context runs one run at a time, and another attempt gets `RUN_BUSY`. Sources are read into columns, lookup keys matched across dynamically partitioned buckets (`key_partitions.rs`), output lines built, and groups reduced on worker threads, up to six for each of those jobs (fewer on smaller machines); the bundle, limits and diagnostics are the same as on one thread.
 
 These limits do not cap process memory. Engine reservations cover lookup workspace and selected state, `retained_bytes` covers the columns of the sources, a file's encoded bytes are in memory while it is read, and Python owns any values it copies out. The manifest reports the tracked engine reservation peak (`engine_peak_reservation`) separately from the process's peak resident set (`peak_rss`, read from `/proc/self/status` on Linux and `GetProcessMemoryInfo` on Windows). That peak covers the whole process lifetime, not one run. If you need a hard memory ceiling, run Iresiphi in an OS-isolated process with its own limits. [The 100,000-line measurement](measurements/workload-100k.md) shows what one complete run used on one machine. That measurement recorded evidence for every line (now `evidence: full`), which at that size produces 757 MB and needs `output_bytes` raised to 1 GiB, and `retained_bytes` as well for a run without a bundle. Under the default evidence level the same workload runs within the default limits.
 

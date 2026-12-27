@@ -73,6 +73,13 @@ A new `RecordType<F & G>` keeping the parent's `identity` and `grain`. Commonly 
 ```ts
 import * as rsp from '@iresiphi/node';
 
+const Rate = rsp.record({
+  id: rsp.text(),
+  sku: rsp.text(),
+  start: rsp.date(),
+  price: rsp.decimal(),
+}, {identity: 'id', grain: ['sku', 'start']});
+
 const Customer = rsp.record({
   id: rsp.text(),
   region: rsp.text(),

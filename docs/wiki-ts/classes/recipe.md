@@ -30,6 +30,21 @@ A validated [`Recipe`](recipe.md) handle.
 - Invalid recipes throw [`IresiphiError`](iresiphi-error.md) immediately.
 - Non-portable JS values inside an object document (fractional numbers, functions, class instances, circular references) throw [`IresiphiError`](iresiphi-error.md) with `code === 'NON_PORTABLE'`.
 
+#### Example
+
+```ts
+import * as fs from 'node:fs';
+import * as rsp from '@iresiphi/node';
+
+const text = fs.readFileSync('orders.iresiphi', 'utf8');
+const loaded = new rsp.Recipe(text);
+try {
+  console.log(loaded.hash);
+} finally {
+  loaded.close();
+}
+```
+
 ---
 
 ## Properties
@@ -70,6 +85,14 @@ recipe.toJson(): string
 
 Returns the UTF-8 `.iresiphi` JSON text produced by Rust. Never contains runtime file paths or source data.
 
+#### Example
+
+```ts
+const jsonText = recipe.toJson();
+const copy = new rsp.Recipe(jsonText);
+copy.close();
+```
+
 ---
 
 ### `canonicalJson`
@@ -81,6 +104,13 @@ recipe.canonicalJson(): string
 Returns the compact, key-sorted canonical JSON string whose SHA-256 digest is [`recipe.hash`](#hash).
 
 Sorted: sources, relationships, features, outputs and populations by ID; required capabilities and an output's `complete` relationships as sets; a child array's `inherit` fields. Every other list keeps its order, because its order is part of the result.
+
+#### Example
+
+```ts
+const canonical = recipe.canonicalJson();
+console.log(canonical.length, recipe.hash);
+```
 
 ---
 
@@ -120,6 +150,18 @@ recipe.validate(
 
 Structured validation report object with `valid: boolean` and `checks`.
 
+#### Example
+
+```ts
+const staticReport = recipe.validate();
+const boundReport = recipe.validate(
+  {orders: rsp.csv('orders.csv')},
+  undefined,
+  'full',
+);
+console.log(staticReport.valid, boundReport.valid);
+```
+
 ---
 
 ### `explain`
@@ -144,6 +186,13 @@ recipe.explain(
 
 Explanation object (`RecordData`, with integer metadata as `bigint`). Each output node has `depends_on`: the declarations it depends on, sorted and written as `source:<id>`, `relationship:<id>`, `population:<id>`, `feature:<id>` or `output:<id>`. A problem in one of them lists the output in `affected_outputs`.
 
+#### Example
+
+```ts
+const plan = recipe.explain({orders: rsp.csv('orders.csv')});
+console.log(plan.bound);
+```
+
 ---
 
 ### `draw`
@@ -164,7 +213,7 @@ recipe.draw(
 
 #### Arguments
 
-- **`bindings`** *(optional)*: Map of source IDs to [`Binding`](../types/README.md#binding-and-bindings) objects. Sources that read the same JSON file are drawn as that file. Only the names of the files are shown, not their folders.
+- **`bindings`** *(optional)*: Map of source IDs to [`Binding`](../types/README.md#binding-and-bindings) objects. Sources that share a file are drawn as that file. Only the names of the files are shown, not their folders.
 - **`run`** *(optional)*: A finished [`Run`](run.md) of this recipe. Each step then shows how many rows it had, and each match how many it did not find.
 
 #### Returns

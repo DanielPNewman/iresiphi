@@ -2,9 +2,8 @@
 
 > **Historical record.** The sections below record point-in-time measurements from
 > Ticket #24 (2026-11-12), Slice 6 (2026-11-14), and the `full_compact` evidence
-> comparison (December 2026). Current library defaults (`output_bytes` 512 MiB,
-> row/pair limits 10× higher) and native disk joins are documented in
-> [docs/preview.md](../preview.md#resource-profile).
+> comparison (December 2026). Current memory-aware library defaults and columnar
+> in-memory execution are documented in [docs/preview.md](../preview.md#resource-profile).
 
 ## Compact evidence on x86_64
 

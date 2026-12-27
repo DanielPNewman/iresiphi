@@ -32,7 +32,7 @@ The shared terminology lives in [CONTEXT.md](CONTEXT.md).
 
 Recipe validation, planning and local execution are in Rust. Python (through PyO3) and TypeScript (through napi-rs) are thin interfaces to the same core, so a calculation means the same in each. Host-language adapters can wrap existing dataframe objects, connections, and execution environments where needed.
 
-Iresiphi's own Rust code calculates lines, matching, joins, and totals, keeping the source record behind every value. Large lookups spill to a disk-backed sort-merge join when building an in-memory key index exceeds `limits.engine_bytes` (DataFusion was evaluated in [Engine and bindings evidence](docs/research/preview-engine-bindings.md) and later replaced by the native disk join; see [disk-join measurements](docs/measurements/disk-join.md)). Remote operations should execute in Snowflake, SQL databases, or Spark when the chosen plan calls for them; a Rust core does not require local execution of all work.
+Iresiphi's own Rust code reads sources into columns and calculates lines, matching, joins, and totals on those columns within `limits.retained_bytes` and `limits.engine_bytes`, keeping the source record behind every value (DataFusion was evaluated in [Engine and bindings evidence](docs/research/preview-engine-bindings.md) and later replaced by a native disk join recorded in [disk-join measurements](docs/measurements/disk-join.md), which was in turn replaced by columnar in-memory storage and columnar lookup search). Remote operations should execute in Snowflake, SQL databases, or Spark when the chosen plan calls for them; a Rust core does not require local execution of all work.
 
 Performance requirements should shape the design from the beginning:
 
@@ -56,7 +56,7 @@ Execution should support operations pushed to a source's execution environment, 
 
 Plan from the requested fields and their relationship and transformation dependencies. Depending on that route, execution may load external data into Snowflake, process Snowflake results elsewhere, or combine both. Preserve semantic path choices and consider shared dependencies across the complete output when choosing placement.
 
-These are product requirements for the long term. Today, the supported preview reads local JSON, NDJSON, CSV, XLSX, and SQLite files and executes locally, with SQLite supporting anchor eligibility pushdown, co-located target reduction, and key transfers. Experimental adapters also read Parquet, Arrow IPC, Python dataframes (`arrow_table`), cloud object storage (`s3://`, `gs://`, `az://`, `abfss://`), PostgreSQL (with anchor eligibility pushdown and key transfers), and Snowflake tables. The historical source-and-execution proposal is recorded in [Sources and execution](docs/design/sources-and-execution.md).
+These are product requirements for the long term. Today, the supported preview reads local JSON (and in-memory JSON), NDJSON, CSV, XLSX, and SQLite files and executes locally in columns. Experimental adapters also read Parquet, Arrow IPC, Python dataframes (`arrow_table`), cloud object storage (`s3://`, `gs://`, `az://`, `abfss://`), PostgreSQL (with anchor eligibility pushdown and key transfers), and Snowflake tables. The historical source-and-execution proposal is recorded in [Sources and execution](docs/design/sources-and-execution.md).
 
 ## Granularity operations
 
@@ -80,7 +80,7 @@ The Python distribution, Python import package, npm package, Rust crate, reposit
 These questions started the [developer-preview decision map](https://github.com/andrew3stedall/iresiphi/issues/2), whose linked resolutions give the reasons.
 
 1. **Which recurring workflow comes first?** Invoice review against contracted rates, and from it the freight reconciliation described above.
-2. **Which sources come first?** JSON, NDJSON, CSV and XLSX files, then SQLite, which can also filter and receive lookup keys at the source. Experimental adapters now cover Parquet, Arrow IPC, Python dataframes, cloud object storage, PostgreSQL, and Snowflake; Spark and other database servers remain open.
+2. **Which sources come first?** JSON (files and in-memory), NDJSON, CSV, XLSX (by sheet name, position, named range, or table), and SQLite files. Experimental adapters now cover Parquet, Arrow IPC, Python dataframes, cloud object storage, PostgreSQL (with anchor eligibility pushdown and key transfers), and Snowflake; Spark and other database servers remain open.
 3. **Are recipes written in Python and TypeScript, or as data?** Both. The code compiles to the document.
 4. **Which format and versioning?** JSON with a `format_version`, currently `0.1`, and a hash of its canonical form.
 5. **How are unmatched keys, duplicates and changed row counts reported?** Every line keeps a status and a reason, relationships declare how many matches they expect, and each run writes the checks it made to its manifest.

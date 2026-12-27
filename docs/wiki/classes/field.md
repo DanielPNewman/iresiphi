@@ -26,7 +26,7 @@ iresiphi.Field(
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `kind` | `str` | *(required)* | Format type name: `"string"`, `"decimal"`, `"int64"`, `"boolean"`, `"date"`, or `"timestamp"`. |
-| `path` | `str \| None` | `None` | Source column name (for CSV/XLSX/SQLite) or JSON pointer (for JSON/NDJSON, e.g. `"/customer/id"`) when it differs from the Python attribute name. |
+| `path` | `str \| None` | `None` | Source column name (for CSV, XLSX, SQLite, Parquet, Arrow, PostgreSQL, or Snowflake) or JSON pointer (for JSON/NDJSON, e.g. `"/customer/id"`) when it differs from the Python attribute name. |
 | `nullable` | `bool` | `False` | Whether missing (`None`) values are allowed in input data. When `False`, a missing value in a source file fails the run (`NULL_REQUIRED`). |
 | `month` | `bool` | `False` | Marks this field as the period column (`rsp.month()` or `rsp.period()`) of a [`population()`](../writing/populations-and-shares.md#population) record. |
 

@@ -31,7 +31,7 @@ iresiphi.build.equal(left: dict, right: dict) -> dict
 
 ### Arguments
 
-- **`left`**, **`right`** *(required)*: Expressions of identical scalar type (`string`, `int64`, `decimal`, `date`, or `boolean`).
+- **`left`**, **`right`** *(required)*: Expressions of identical scalar type (`string`, `int64`, `decimal`, `date`, `timestamp`, or `boolean`).
 
 ### Returns
 

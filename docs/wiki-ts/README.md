@@ -27,7 +27,7 @@ Follow this reference **from top to bottom** in the order you build and run a re
 | Step | Goal | Start Here | Key Classes & Functions |
 | --- | --- | --- | --- |
 | **1. Author a Recipe** | Declare schemas, join datasets, write exact expressions, define outputs, windows, & populations. | [Writing a Recipe](writing/README.md) | [`RecordType`](classes/record-type.md), [`Field`](classes/field.md), [`Row`](classes/row.md), [`Expr`](classes/expr.md), [`Output`](classes/output.md), `record`, `source`, `population`, `output`, `stack`, `window`, `graduated`, `recipe` |
-| **2. Bind Files & Policy** | Point each source ID at a local file or database table; configure optional `Policy` roots, limits, placement, and evidence. | [Functions & Files](functions/README.md) · [Types](types/README.md#policy-and-policyoptions) | `csv`, `json`, `ndjson`, `xlsx`, `sqlite`, `Policy` (experimental: `parquet`, `arrow`, `postgres`, `snowflake`) |
+| **2. Bind Files & Policy** | Inspect inputs, point each source ID at a file, in-memory JSON, or database table; configure optional `Policy` roots, limits, placement, and evidence. | [Functions & Files](functions/README.md) · [Types](types/README.md#policy-and-policyoptions) | `inspect`, `csv`, `json`, `ndjson`, `xlsx`, `sqlite`, `Policy` (experimental: `parquet`, `arrow`, `postgres`, `snowflake`) |
 | **3. Validate, Plan & Run** | Inspect plans without reading rows, save/load `.iresiphi` files, execute asynchronously with `AbortSignal`. | [Classes](classes/README.md) · [Functions & Files](functions/README.md) | [`Recipe`](classes/recipe.md), [`Pipeline`](classes/pipeline.md), `load`, `plan`, `run` |
 | **4. Read Results & Bundles** | Iterate exact rows or bounded batches, inspect manifest/schema/evidence, or read a committed bundle directory. | [`Run`](classes/run.md) | [`Run`](classes/run.md), `readBundle` |
 | **5. Handle Errors** | Catch structured Rust diagnostics by stable `code` and `phase`, and close `error.report`. | [`IresiphiError`](classes/iresiphi-error.md) | [`IresiphiError`](classes/iresiphi-error.md), `Diagnostic` |
@@ -91,7 +91,7 @@ Keep these invariants in mind when writing or generating TypeScript code for `@i
 3. **Never use fractional JavaScript `number` literals for decimals**: Write `'1.10'` beside a decimal `Expr`, or `rsp.constant('decimal', '1.10')` when standing alone. Safe integer `number` or `bigint` is accepted for whole numbers. Dates are ISO strings like `'2026-01-31'`.
 4. **Output scalar types**: Decimals, ISO dates, and UTC RFC 3339 timestamps are returned as exact `string`s (preserving trailing zeros); Int64 values and integer metadata (including `rowCount()` and manifest counts) are `bigint`; booleans are `boolean`; nulls are `null`.
 5. **Test nulls with `.isNull()`**: Passing `null` or `undefined` to `.equals()` throws `TypeError`; write `expr.isNull()` or `expr.isNull().not()`.
-6. **Unmatched lookups are kept, not dropped**: Every output table has `_status` (`'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, or `'unresolved'` for groups) and `_reason`. Pass `strict: true` to `.lookup()` only when lookup failures should fail the run.
+6. **Unmatched lookups are kept, not dropped**: Every output table has `_status` (`'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, `'incomplete'` for window or summary rows, or `'unresolved'` for groups) and `_reason`. Pass `strict: true` to `.lookup()` only when lookup failures should fail the run.
 7. **Always close `Recipe` and `Run` handles**: Call `.close()` in a `finally` block (including `error.report?.close()` in `catch` blocks). Using a closed handle throws [`IresiphiError`](classes/iresiphi-error.md) with `code === 'HANDLE_CLOSED'`.
 8. **Branch on `error.code` and `error.phase`**: `error.message` is human-readable and not a stable API contract; raw data values are never included unless `policy.diagnostic_values` is `true`.
 
@@ -118,6 +118,7 @@ Keep these invariants in mind when writing or generating TypeScript code for `@i
 
 ## See Also
 
+- [Quickstart](../quickstart.md) and [One recipe, every month's files](../monthly-files.md). Guided walkthroughs.
 - [Node.js setup & build guide](../node.md). Building the native addon, running tests, and typechecking.
-- [Python Developer Reference](../wiki/README.md). Equivalent reference for the Python package.
-- [Runnable TypeScript examples](../../bindings/node/examples). `order_totals.ts`, `invoice_review.ts`, `supplier_summary.ts`, `customer_month.ts`, `nested_invoices.ts`, `stacked_freight.ts`.
+- [Python developer reference](../wiki/README.md). Separate API reference for the Python package.
+- [Runnable TypeScript examples](../../bindings/node/examples). `fpl.ts`, `order_totals.ts`, `invoice_review.ts`, `supplier_summary.ts`, `customer_month.ts`, `nested_invoices.ts`, `stacked_freight.ts`.

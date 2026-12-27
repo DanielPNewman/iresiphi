@@ -2,7 +2,7 @@
 
 The recurring task is to take a new delivery in its native schema, apply a saved description of how its records relate to other sources, and produce an output whose grain and exceptions an engineer can explain. A correct total on one clean delivery tests only part of that promise. The original design also calls for planning from requested fields and measuring the whole workflow, including validation and delivery. [Initial design](../../DESIGN.md) · [Project aims](../../README.md)
 
-The coverage below identifies assertions present at commit `72086d8` by source inspection. The proposed cases specify additional evaluations. No new execution or timing data was collected.
+The coverage below identifies assertions present at commit `72086d8` by source inspection (historical snapshot: SQLite pushdown was later removed in favor of reading whole SQLite tables into the local columnar executor; pushdown now targets remote PostgreSQL sources). The proposed cases specify additional evaluations. No new execution or timing data was collected.
 
 | Question | Existing coverage | Proposed evaluation and pass condition |
 | --- | --- | --- |

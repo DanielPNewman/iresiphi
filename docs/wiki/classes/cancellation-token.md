@@ -22,6 +22,15 @@ None.
 
 A new, uncancelled [`CancellationToken`](cancellation-token.md).
 
+#### Example
+
+```python
+import iresiphi
+
+token = iresiphi.CancellationToken()
+assert not token.cancelled
+```
+
 ---
 
 ## Properties
@@ -37,6 +46,15 @@ token.cancelled -> bool
 ```
 
 Returns `True` if [`cancel()`](#cancel) has been called (or if a phase trigger armed via [`cancel_at()`](#cancel_at) has fired), otherwise `False`.
+
+#### Example
+
+```python
+token = iresiphi.CancellationToken()
+print(token.cancelled)  # False
+token.cancel()
+print(token.cancelled)  # True
+```
 
 ---
 

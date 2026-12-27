@@ -59,12 +59,19 @@ rsp.period(): Field<'text'>
 ```ts
 import * as rsp from '@iresiphi/node';
 
-const InvoiceLine = rsp.record({
+const EventLine = rsp.record({
   lineId: rsp.text({path: 'Line ID'}),
   lookupCode: rsp.text({path: 'lookup'}), // avoids reserved name "lookup"
+  units: rsp.integer(),
   amount: rsp.decimal(),
+  active: rsp.boolean(),
+  booked: rsp.date(),
+  loggedAt: rsp.timestamp({nullable: true}),
   note: rsp.text({nullable: true}),
 }, {identity: 'lineId'});
+
+const EventMonth = EventLine.with({month: rsp.month()});
+const EventQuarter = EventLine.with({quarter: rsp.period()});
 ```
 
 ---

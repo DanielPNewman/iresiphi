@@ -1,5 +1,11 @@
 # Disk-backed join measurements
 
+> **Historical record.** Recorded when replacing DataFusion (`492d055`) with the
+> disk-backed lookup join (`8d36855`). The disk-backed join (`src/engine/engine_join.rs`)
+> and `policy.spill_directory` were later removed in favor of in-memory columnar lookup
+> search (`src/engine/column_pairs.rs`, `src/engine/key_partitions.rs`); see
+> [slice 7](../spec/slice-7.md#sources-held-by-column).
+
 Linux x86_64, Rust 1.94.0, comparing the DataFusion baseline at `492d055`
 with the disk-backed join at `8d36855`. Each cold build used an empty target
 directory and ran `cargo build --locked --release --example workload`. These

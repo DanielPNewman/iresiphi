@@ -10,7 +10,7 @@ Complete alphabetical index of every public class, handle type, function, method
 
 | Symbol | Kind | Summary |
 | --- | --- | --- |
-| [`Expr<K>`](classes/expr.md) | Class | Declarative typed expression with exact arithmetic, comparisons, Kleene logic, casts, and aggregations. |
+| [`Expr<K>`](classes/expr.md) | Class *(type-only export)* | Declarative typed expression with exact arithmetic, comparisons, Kleene logic, casts, and aggregations. |
 | [`Field<K>`](classes/field.md) | Interface | Typed column or JSON-pointer descriptor inside a `RecordType`. |
 | [`IresiphiError`](classes/iresiphi-error.md) | Class | Structured error carrying `code`, `phase`, `record`, and optional `report` (`Run`) and `report_id`. |
 | [`Output<C>`](classes/output.md) | Type | Declared output table handle returned by `rsp.output()`, `rsp.stack()`, or `rsp.window()`. |
@@ -59,14 +59,14 @@ Complete alphabetical index of every public class, handle type, function, method
 | [`run`](functions/README.md#run) | Runtime | Asynchronously execute a `Recipe` on a napi-rs worker thread. |
 | [`snowflake`](functions/README.md#snowflake) | File Binding | *(Experimental)* Bind one Snowflake table through a connection profile. |
 | [`source`](writing/README.md#source) | Authoring | Declare a named input `Row` handle with optional JSON/uniqueness layout. |
-| [`sqlite`](functions/README.md#sqlite) | File Binding | Bind one ordinary rowid table of a SQLite database. |
+| [`sqlite`](functions/README.md#sqlite) | File Binding | Bind one ordinary rowid table of a SQLite database (or omit `table` for `inspect()`). |
 | [`stack`](writing/README.md#stack) | Authoring | One table of the rows of earlier outputs with the same columns, such as two layouts of the same records. |
-| [`status`](writing/README.md#status) | Authoring | Read a row's resolution status (`'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, `'unresolved'`). |
+| [`status`](writing/README.md#status) | Authoring | Read a row's resolution status (`'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, `'incomplete'`, `'unresolved'`). |
 | [`text`](writing/README.md#field-helpers) | Authoring | Declare a UTF-8 text `Field<'text'>`. |
 | [`timestamp`](writing/README.md#field-helpers) | Authoring | Declare a UTC timestamp `Field<'timestamp'>`. |
 | [`validOn`](writing/README.md#validon) | Authoring | Relationship condition: half-open effective date or timestamp window (`validFrom <= value < validTo`). |
 | [`window`](writing/README.md#window) | Authoring | Compute partitioned ranking, offset, and running aggregate columns over an earlier `Output`. |
-| [`xlsx`](functions/README.md#xlsx) | File Binding | Bind one worksheet of an Excel workbook. |
+| [`xlsx`](functions/README.md#xlsx) | File Binding | Bind one worksheet (by name or 1-based position), named range, or Excel table of a workbook (or omit both for `inspect()`). |
 
 ---
 
@@ -74,7 +74,7 @@ Complete alphabetical index of every public class, handle type, function, method
 
 | Class / Handle | Methods | Properties |
 | --- | --- | --- |
-| [`Expr<K>`](classes/expr.md) | `plus`, `minus`, `times`, `divide`, `negate`, `abs`, `round`, `equals`, `lessThan`, `atMost`, `moreThan`, `atLeast`, `and`, `or`, `not`, `isIn`, `isNull`, `trim`, `upper`, `lower`, `slice`, `part`, `replace`, `regexMatch`, `regexExtract`, `regexReplace`, `padStart`, `padEnd`, `addDays`, `addMonths`, `daysSince`, `addSeconds`, `secondsSince`, `year`, `quarter`, `month`, `week`, `day`, `dayOfWeek`, `hour`, `truncate`, `toText`, `toInteger`, `toDecimal`, `toDate`, `toTimestamp`, `toBoolean`, `sum`, `min`, `max`, `average`, `median`, `percentile`, `countDistinct`, `single`, `toString` | `kind` |
+| [`Expr<K>`](classes/expr.md) | [`plus`, `minus`, `times`, `divide`, `negate`, `abs`, `round`](classes/expr.md#arithmetic), [`equals`, `lessThan`, `atMost`, `moreThan`, `atLeast`, `isIn`, `isNull`](classes/expr.md#comparisons-and-null-checks), [`and`, `or`, `not`](classes/expr.md#boolean-logic), [`trim`, `upper`, `lower`, `slice`, `part`, `replace`, `padStart`, `padEnd`, `regexMatch`, `regexExtract`, `regexReplace`](classes/expr.md#text), [`addDays`, `addMonths`, `daysSince`, `addSeconds`, `secondsSince`, `year`, `quarter`, `month`, `week`, `day`, `dayOfWeek`, `hour`, `truncate`](classes/expr.md#dates-and-timestamps), [`toText`, `toInteger`, `toDecimal`, `toDate`, `toTimestamp`, `toBoolean`](classes/expr.md#type-conversions), [`sum`, `min`, `max`, `average`, `median`, `percentile`, `countDistinct`, `single`](classes/expr.md#aggregations), [`toString`](classes/expr.md#formatting-and-primitive-trap) | `kind` |
 | [`Field<K>`](classes/field.md) | None | `kind`, `path`, `nullable`, `month` |
 | [`IresiphiError`](classes/iresiphi-error.md) | *(inherited from `Error`)* | `name`, `message`, `code`, `phase`, `record`, `others`, `report`, `report_id` |
 | [`Output<C>`](classes/output.md) | None | Declared output columns (`Column<N, K>`) |
@@ -91,6 +91,6 @@ Complete alphabetical index of every public class, handle type, function, method
 See [Types & Document Schema](types/README.md) for definitions of:
 
 - **Scalars & Data**: `Scalar`, `Kind`, `Constant`, `Operand`, `Data`, `RecordData`
-- **Runtime & Inspection**: `Binding`, `Bindings`, `Policy`, `PolicyOptions`, `RunSettings`, `Diagnostic`, `Files`, `Formats`, `NumberFormat`, `LeaveOut`, `Unnamed`, `Contents`, `TableContents`, `ColumnContents`, `Reading`, `Note`, `StoredAs`
+- **Runtime & Inspection**: `Binding`, `Bindings`, `InMemory`, `JsonInput`, `Policy`, `PolicyOptions`, `RunSettings`, `Diagnostic`, `Files`, `Formats`, `NumberFormat`, `LeaveOut`, `Unnamed`, `Contents`, `TableContents`, `ColumnContents`, `Reading`, `Note`, `StoredAs`
 - **Authoring**: `FieldOptions`, `Fields`, `Places`, `Layout`, `AnyRows`, `RowOf`, `Matching`, `MatchingPairs`, `When`, `Where`, `Average`, `PercentileOptions`, `Division`, `Columns`, `Column`, `AnyOutput`, `KeyColumns`, `WindowSpec`
 - **Document (`document.d.ts`)**: `DataType`, `TaggedValue`, `Rounding`, `RangeBounds`, `Calendar`, `TruncateUnit`, `AggregateFunction`, `OrderStatistic`, `WindowFunction`, `WindowColumn`, `Expression`, `SourceDeclaration`, `RelationshipDeclaration`, `PopulationDeclaration`, `AllocationDeclaration`, `OutputDeclaration`, `RecipeDocument`

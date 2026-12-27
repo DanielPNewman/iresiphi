@@ -23,13 +23,24 @@ rsp.output<C extends Columns, P extends AnyRows | Expr<any> | readonly Expr<any>
 ): Output<C> & KeyColumns<P>
 ```
 
+### Arguments for `rsp.output`
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | *(required)* | Unique output table name across the recipe. |
+| `options.oneRowPer` | `P` | *(required)* | Anchor `Row`, upstream `Column` / `Column[]` to group by, or `[]` for a grand total (see table below). |
+| `options.columns` | `C` | *(required)* | Object mapping output column names to `Expr` values or standalone constants. |
+| `options.eligible` | `Expr<'boolean'>` | `undefined` | Pre-lookup boolean predicate over the anchor's own fields. Refuses totals in every case (`UNSUPPORTED_OPERATION`). Not allowed on summaries or populations. |
+| `options.filter` | `Expr<'boolean'>` | `undefined` | Post-lookup boolean predicate filtering finished rows (may read `rsp.status()` and totals). |
+| `options.include` | `AnyRows \| readonly AnyRows[]` | `[]` | Related `.lookup()` handle(s) not referenced in `columns` to match and include in evidence. Not allowed on summaries. |
+
 | `oneRowPer` Value | What the `Output` Produces |
 | --- | --- |
 | A `source()`, `population()`, or `.details()` [`Row`](row.md) handle | One row per source, population, or detail record. |
 | One `Column` from an earlier `Output`, or an array of them (`[review.customer]`) | A grouped summary table with one row per distinct combination of those key columns (included first automatically). |
 | `[]` | A single-row grand-total summary across the entire upstream `Output`. |
 
-Every table automatically appends `_status` and `_reason` columns after the declared columns.
+Every table automatically appends `_status` and `_reason` columns after the declared columns (and `_parent` on detail outputs).
 
 ---
 
@@ -37,7 +48,7 @@ Every table automatically appends `_status` and `_reason` columns after the decl
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `out.<column>` | `Column<N, K>` (an [`Expr<K>`](expr.md) tagged with its column name) | Read a declared column of `out` for grouping (`oneRowPer`) or aggregating (`.sum()`, `.min()`, `.max()`, `.average()`, `.countDistinct()`, `.single()`, `rsp.count()`) in a downstream summary. |
+| `out.<column>` | `Column<N, K>` (an [`Expr<K>`](expr.md) tagged with its column name) | Read a declared column of `out` for grouping (`oneRowPer`) or aggregating (`.sum()`, `.min()`, `.max()`, `.average()`, `.median()`, `.percentile()`, `.countDistinct()`, `.single()`, `rsp.count()`) in a downstream summary. |
 
 Accessing a nonexistent column at runtime throws a `TypeError` (via guarded `Proxy`) with a close-match typo suggestion.
 
@@ -58,11 +69,13 @@ const lines = rsp.source('lines', Line);
 
 const review = rsp.output('review', {
   oneRowPer: lines,
+  eligible: lines.billed.moreThan('0'),
   columns: {
     id: lines.id,
     customer: lines.customer,
     billed: lines.billed,
   },
+  filter: rsp.status().equals('matched'),
 });
 
 const byCustomer = rsp.output('by_customer', {

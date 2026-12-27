@@ -51,3 +51,10 @@ Recipes can divide. This replaces "division is deferred" above and "general scal
 4. **The result is always a decimal.** Both sides are integers or both are decimals. A mix needs `.to_decimal()`, as for the other arithmetic.
 5. **Nulls, overflow and ownership.** A null on either side gives null, even over zero. The exact quotient is rounded once to the scale, and `ARITHMETIC_OVERFLOW` fails a result over 38 digits. A row's own value divided by a looked-up one belongs to the row and can be totalled. A looked-up value divided by anything stays a repeated one and cannot. `billed.sum().divide(quantity.sum(), scale=4)` divides the totals once.
 6. **`format_version` stays 0.1.** Older cores already reject division, and no valid recipe changes meaning or hash.
+
+## Amendments (current implementation)
+
+- **Per-value decimal scale.** Decimal fields are declared as `{"kind": "decimal"}` without `precision` or `scale` parameters (legacy `precision`/`scale` keys are rejected with `INVALID_RECIPE`). Values carry per-value scale up to 38 significant digits and scale `0..=38`, preserving written trailing zeros.
+- **Additional rounding modes.** `quantize` and `divide` support `half_even`, `toward_zero`, `ceiling`, and `away_from_zero`.
+- **Timestamps, text, regex, and date operations.** `timestamp` (UTC instant, with explicit binding `timezone` when an input lacks an offset), text operations (`trim`, `upper`, `lower`, `slice`, `part`, `replace`, `pad`, `join_text`), regular expressions (`regex_match`, `regex_extract`, `regex_replace`), and date/timestamp parts, truncation, and arithmetic are now implemented.
+- **Currency.** Decimals carry no semantic role and currency is an ordinary string field in the raw data; recipes declare any currency grouping or checks explicitly.

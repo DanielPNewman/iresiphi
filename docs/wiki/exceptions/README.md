@@ -41,6 +41,12 @@ iresiphi.IresiphiError(
 )
 ```
 
+### Arguments
+
+- **`record`** *(required)*: Structured diagnostic `dict` from the Rust core.
+- **`report`** *(optional, default `None`)*: Owning [`RunResult`](../classes/run-result.md) handle for failed or cancelled runs.
+- **`report_id`** *(optional, default `None`)*: Run ID of the owning report (defaults to `record["report_id"]`).
+
 ### Attributes
 
 | Attribute | Type | Description |
@@ -176,7 +182,7 @@ except iresiphi.RunCancelled as err:
 
 ## `RunInterrupted`
 
-Subclass of **both** [`RunCancelled`](#runcancelled) and Python's built-in `KeyboardInterrupt`, raised when Ctrl-C arrives during [`ExecutionContext.run`](../classes/execution-context.md#run) or [`iresiphi.run`](../functions/README.md#run).
+Subclass of **both** [`RunCancelled`](#runcancelled) and Python's built-in `KeyboardInterrupt`, raised when Ctrl-C arrives during [`ExecutionContext.run`](../classes/execution-context.md#run), [`iresiphi.run`](../functions/README.md#run), [`Pipeline.collect`](../classes/pipeline.md#collect), [`Pipeline.run`](../classes/pipeline.md#run), or [`Recipe.validate(..., data_checks="full")`](../classes/recipe.md#validate).
 
 ### Usage Notes
 
@@ -206,11 +212,11 @@ except iresiphi.RunInterrupted as err:
 | Category | Codes | Typical Cause |
 | --- | --- | --- |
 | **Portability & Recipe** | `NON_PORTABLE`, `INVALID_RECIPE`, `DUPLICATE_ID`, `DUPLICATE_JSON_KEY`, `MISSING_REFERENCE`, `FORWARD_REFERENCE`, `DEPENDENCY_CYCLE`, `INVALID_GROUPING`, `INVALID_WINDOW`, `INVALID_TIERS`, `NAME_CONFLICT`, `UNSUPPORTED_VERSION`, `UNSUPPORTED_OPERATION`, `UNSUPPORTED_CAPABILITY`, `UNDECLARED_CAPABILITY` | Invalid builder value (such as `float` or naive `datetime`), unknown field, cycle, invalid grouping/window/tiers, missing `"population"` / `"allocation"` in `required_capabilities`, or catalog alias collision. |
-| **Types & Expressions** | `TYPE_MISMATCH`, `INVALID_PATH`, `GRAIN_VIOLATION`, `INVALID_CAST`, `INVALID_EXPRESSION`, `INVALID_REGEX`, `PRECISION_OVERFLOW`, `ARITHMETIC_OVERFLOW`, `DIVISION_BY_ZERO`, `TEXT_TOO_LONG`, `DATE_OUT_OF_RANGE`, `VALUE_OUT_OF_RANGE`, `CONTEXT_NOT_CONSTANT` | Type mismatch, ambiguous/undeclared relationship path, reading a finer source without aggregating, invalid regex, exceeding 38 decimal digits, dividing by zero, joining or replacing text past 1 MiB, or moving a date outside the years 1 to 9999. |
+| **Types & Expressions** | `TYPE_MISMATCH`, `INVALID_PATH`, `GRAIN_VIOLATION`, `INVALID_CAST`, `INVALID_EXPRESSION`, `EXPRESSION_DEPTH`, `INVALID_REGEX`, `PRECISION_OVERFLOW`, `ARITHMETIC_OVERFLOW`, `DIVISION_BY_ZERO`, `TEXT_TOO_LONG`, `DATE_OUT_OF_RANGE`, `VALUE_OUT_OF_RANGE`, `CONTEXT_NOT_CONSTANT` | Type mismatch, ambiguous/undeclared relationship path, reading a finer source without aggregating, nesting deeper than 18 expression nodes, invalid regex, exceeding 38 decimal digits, dividing by zero, joining or replacing text past 1 MiB, or moving a date outside the years 1 to 9999. |
 | **Data & Source Integrity** | `INVALID_VALUE`, `INVALID_DECIMAL`, `INVALID_DATE`, `INVALID_TIMESTAMP`, `INVALID_TIMEZONE`, `NULL_REQUIRED`, `NULL_IDENTITY`, `DUPLICATE_IDENTITY`, `DUPLICATE_BUSINESS_KEY`, `INVALID_INTERVAL`, `INVALID_PROJECTION`, `INVALID_CSV`, `INVALID_JSON`, `INVALID_XLSX`, `XLSX_CELL_ERROR`, `FORMULA_CACHE_MISSING`, `FORMULA_CACHE_UNCERTAIN`, `XLSX_QUANTIZATION_REQUIRED` | Corrupt input data, missing/duplicate source identity, business-key duplicate (`unique_key`), bad date/timestamp interval (`valid_from >= valid_to`), or uncached XLSX formula. |
 | **Lookups & Details** | `CARDINALITY_VIOLATION`, `LOOKUP_AMBIGUOUS`, `LOOKUP_DUPLICATE_CANDIDATES`, `LOOKUP_UNMATCHED`, `ORPHAN_DETAIL`, `DETAIL_MULTIPLE_PARENTS` | Strict lookup violation, ambiguous or agreeing-duplicate lookup candidates, unmatched lookup keys, or detail parent issues. |
 | **Populations & Allocations** | `INVALID_POPULATION`, `INVALID_PERIOD`, `POPULATION_UNMATCHED`, `INVALID_ALLOCATION`, `ALLOCATION_NULL_WEIGHT`, `ALLOCATION_NEGATIVE_WEIGHT`, `ALLOCATION_ZERO_WEIGHT`, `ALLOCATION_NO_RECIPIENTS`, `ALLOCATION_MISSING_QUANTITY`, `ALLOCATION_CONSERVATION` | Invalid period key or boundaries, unmatched activity rows (warning), missing/negative/zero weights, or conservation failure. |
-| **Access, Runtime & Handles** | `MISSING_BINDING`, `UNKNOWN_SOURCE`, `INVALID_BINDING`, `INVALID_BUNDLE_FORMAT`, `UNSUPPORTED_ADAPTER`, `INVALID_POLICY`, `POLICY_DENIED`, `SOURCE_ACCESS`, `SOURCE_CHANGED`, `RESOURCE_LIMIT`, `RUN_BUSY`, `UNKNOWN_OUTPUT`, `OUTPUT_WRITTEN`, `HANDLE_CLOSED`, `CANCELLED`, `INTERRUPTED` | Missing or unreadable bound file (`SOURCE_ACCESS`), a file for a source the recipe does not have (`UNKNOWN_SOURCE`), invalid bundle format (`INVALID_BUNDLE_FORMAT`), rows or evidence read from a result whose run wrote them to its destination (`OUTPUT_WRITTEN`), file outside allowed roots (`POLICY_DENIED`), unknown adapter setting, policy limit exceeded, concurrent runs on one `ExecutionContext`, or closed handle access. |
+| **Access, Runtime & Handles** | `MISSING_BINDING`, `UNKNOWN_SOURCE`, `INVALID_BINDING`, `INVALID_BUNDLE_FORMAT`, `UNSUPPORTED_ADAPTER`, `INVALID_POLICY`, `POLICY_DENIED`, `PLACEMENT_INFEASIBLE`, `SOURCE_ACCESS`, `SOURCE_CHANGED`, `RESOURCE_LIMIT`, `RUN_BUSY`, `UNKNOWN_OUTPUT`, `OUTPUT_WRITTEN`, `HANDLE_CLOSED`, `CANCELLED`, `INTERRUPTED` | Missing or unreadable bound file (`SOURCE_ACCESS`), a file for a source the recipe does not have (`UNKNOWN_SOURCE`), invalid bundle format (`INVALID_BUNDLE_FORMAT`), rows or evidence read from a result whose run wrote them to its destination (`OUTPUT_WRITTEN`), file outside allowed roots (`POLICY_DENIED`), `require_source` placement cannot be satisfied (`PLACEMENT_INFEASIBLE`), unknown adapter setting, policy limit exceeded, concurrent runs on one `ExecutionContext`, or closed handle access. |
 
 ---
 
