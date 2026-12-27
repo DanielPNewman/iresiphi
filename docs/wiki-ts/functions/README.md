@@ -124,7 +124,7 @@ rsp.csv(
 - **`options.encoding`** *(optional, default `'utf-8'`)*: Character encoding (e.g. `'windows-1252'`, `'utf-16'`, `'latin-1'`).
 - **`options.delimiter`** *(optional, default `','`)*: Single ASCII byte field delimiter (e.g. `'\t'`, `';'`).
 - **`options.quote`** *(optional, default `'"'`)*: Single ASCII byte quote character (must differ from `delimiter` and cannot be a newline or backslash).
-- **`options.nullTokens`** *(optional, default `['\\N']`)*: Cell texts read as `null`. Empty cells are `null` for non-text fields and `''` for `text()` fields unless `''` is listed in `nullTokens`.
+- **`options.nullTokens`** *(optional, default `['\\N']`)*: Cell texts read as `null`. Empty cells are `null` for non-text fields and `''` for `text()` fields unless `''` is listed in `nullTokens`. Any other data cell that starts with two backslashes loses one, so `\\server` reads as `\server`.
 - **`options.leaveOut`** *(optional)*: Non-record row filter ([`LeaveOut`](#leaveout)).
 - **`options.dateFormat`, `timestampFormat`, `timezone`, `numberFormat`** *(optional)*: Value parsing formats ([`Formats`](#formats)).
 
@@ -150,13 +150,17 @@ const rates = rsp.csv('rates.csv', {
 ```ts
 export type JsonInput = string | Uint8Array | null | boolean | number | bigint | object;
 
-rsp.json(path: JsonInput | readonly JsonInput[], formats?: Formats): Binding
+rsp.json(
+  path: JsonInput | readonly JsonInput[],
+  formats?: Formats & {allowAbsentFields?: string[]},
+): Binding
 ```
 
 #### Arguments
 
 - **`path`** *(required)*: A file path (`string`), raw UTF-8 JSON bytes (`Uint8Array` / `Buffer`), a parsed JavaScript value (such as `await response.json()`), or an array of any of those read as one source in order.
 - **`formats`** *(optional)*: [`Formats`](#formats) for text fields (JSON numbers are read as written).
+- **`formats.allowAbsentFields`** *(optional)*: Names of nullable fields that no record needs to have.
 
 #### Usage Notes
 
@@ -184,13 +188,14 @@ const paged = rsp.json([page1Bytes, page2Bytes]);
 ### `ndjson`
 
 ```ts
-rsp.ndjson(path: Files, formats?: Formats): Binding
+rsp.ndjson(path: Files, formats?: Formats & {allowAbsentFields?: string[]}): Binding
 ```
 
 #### Arguments
 
 - **`path`** *(required)*: Path or list of paths to newline-delimited JSON file(s) (one JSON value per line).
 - **`formats`** *(optional)*: [`Formats`](#formats).
+- **`formats.allowAbsentFields`** *(optional)*: Names of nullable fields that no record needs to have.
 
 Do not set `array` or `header` on `source()` for NDJSON (for `nested`, start from `''`). Blank lines are allowed only at the end of the file; multi-line values fail with `INVALID_JSON`.
 

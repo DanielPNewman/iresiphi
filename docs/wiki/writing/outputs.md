@@ -28,7 +28,7 @@ rsp.output(id, *, one_row_per, columns, eligible=None, filter=None, include=())
 | --- | --- |
 | Rows of a source, of a [population](populations-and-shares.md#population) or of [`.details()`](related-rows.md#details) | One row for each |
 | A column of an earlier output, or a list of them | A summary, with one row for each combination of their values. These columns come first. |
-| `[]` | A summary with one row for everything |
+| `[]` | A summary with one row for everything, and no row when there is nothing to summarise |
 
 In a summary every column is a [total](values.md#totals), or is calculated from totals.
 `eligible` and `include` belong to the output it summarises.
