@@ -61,6 +61,22 @@ def run_isolated(script, timeout=60):
     return json.loads(child.stdout)
 
 
+# Passes a dict or a list that contains itself. Prints the error record.
+NESTED_SCRIPT = """
+import json
+import iresiphi
+
+recipe = iresiphi.Recipe({declaration!r})
+loop = {{}}
+loop["\u00e9"] = loop
+items = []
+items.append(items)
+try:
+    {call}
+except iresiphi.IresiphiError as error:
+    print(json.dumps(error.record))
+"""
+
 # Two threads call each accessor of a closed handle. Counts the error codes seen.
 CLOSED_HANDLES_SCRIPT = """
 import collections, json, threading
@@ -497,6 +513,30 @@ class Handles(unittest.TestCase):
         with self.assertRaises(iresiphi.IresiphiError) as raised:
             iresiphi.run(iresiphi.Recipe(declaration), bindings, self.policy())
         self.assertEqual(raised.exception.code, "NON_PORTABLE")
+
+    def test_a_value_that_contains_itself_is_rejected_as_non_portable(self):
+        # In a child process, because running out of stack would end this one too.
+        for call in ["iresiphi.inspect({value})", "iresiphi.run(recipe, {value})",
+                     "iresiphi.inspect({{'path': 'a.csv', 'adapter': 'csv'}}, policy={value})",
+                     "iresiphi.run(recipe, {{}}, {value})", "iresiphi.Recipe({value})"]:
+            for value in ["loop", "items"]:
+                with self.subTest(call=call, value=value):
+                    record = run_isolated(NESTED_SCRIPT.format(
+                        declaration=lines_recipe(), call=call.format(value=value)))
+                    self.assertEqual((record["code"], record["phase"]), ("NON_PORTABLE", "portability"))
+                    self.assertIn("contains itself", record["message"])
+                    # The place grows with every level, so only its start is given.
+                    self.assertLess(len(record["subject"]), 200)
+
+    def test_nested_values_that_end_are_accepted(self):
+        shared = ["x"]
+        nested = shared
+        for _ in range(120):
+            nested = [nested]
+        candidate = lines_recipe()
+        candidate["annotations"] = {"nested": nested, "twice": [shared, shared]}
+        with iresiphi.Recipe(candidate) as recipe:
+            self.assertEqual(recipe.to_dict()["annotations"], candidate["annotations"])
 
     def test_one_path_is_one_root_not_its_characters(self):
         (self.root / "allowed").mkdir(exist_ok=True)

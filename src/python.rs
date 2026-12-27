@@ -161,10 +161,14 @@ fn non_portable_python_error(py: Python<'_>, place: &str, error: PyErr) -> Error
     }
 }
 
+/// How deep a portable value may go before it is taken to contain itself. The reader of a
+/// recipe or policy document allows no more levels than this.
+const PORTABLE_DEPTH: usize = 128;
+
 /// Convert a Python value into JSON, rejecting anything host-only. Exact numeric
 /// domains must already be tagged strings (see `iresiphi.build.lit`).
 fn py_to_json(value: &Bound<'_, PyAny>, place: &str) -> Result<Json, Error> {
-    portable(value, place, None)
+    portable(value, place, 0, None)
 }
 
 /// [`py_to_json`] for bindings. The bytes that `memory` holds in one are copied to
@@ -172,8 +176,14 @@ fn py_to_json(value: &Bound<'_, PyAny>, place: &str) -> Result<Json, Error> {
 fn portable(
     value: &Bound<'_, PyAny>,
     place: &str,
+    depth: usize,
     mut contents: Option<&mut Vec<Vec<u8>>>,
 ) -> Result<Json, Error> {
+    if depth > PORTABLE_DEPTH {
+        // The place names every level, so only its start is given.
+        let start: String = place.chars().take(80).collect();
+        return Err(non_portable(&format!("{start}..."), TOO_DEEP));
+    }
     let fail = |message: String| non_portable(place, message);
     let python_error = |error| non_portable_python_error(value.py(), place, error);
     let kind = || {
@@ -220,7 +230,8 @@ fn portable(
                 contents.push(bytes.as_bytes().to_vec());
                 continue;
             }
-            let child = portable(&item, &format!("{place}/{key}"), contents.as_deref_mut())?;
+            let place = format!("{place}/{key}");
+            let child = portable(&item, &place, depth + 1, contents.as_deref_mut())?;
             map.insert(key, child);
         }
         return Ok(Json::Object(map));
@@ -230,7 +241,7 @@ fn portable(
         for (index, item) in value.try_iter().map_err(python_error)?.enumerate() {
             let item = item.map_err(python_error)?;
             let place = format!("{place}/{index}");
-            items.push(portable(&item, &place, contents.as_deref_mut())?);
+            items.push(portable(&item, &place, depth + 1, contents.as_deref_mut())?);
         }
         return Ok(Json::Array(items));
     }
@@ -277,7 +288,7 @@ fn binding_document(value: &Bound<'_, PyAny>) -> Result<(Json, Vec<Vec<u8>>), Er
         return Ok((bindings, Vec::new()));
     }
     let mut contents = Vec::new();
-    let bindings = portable(value, "", Some(&mut contents))?;
+    let bindings = portable(value, "", 0, Some(&mut contents))?;
     Ok((bindings, contents))
 }
 
@@ -301,6 +312,8 @@ impl From<pyo3::CastError<'_, '_>> for Unwritable {
 /// How deep a parsed value may go before it is taken to contain itself. The reader allows
 /// fewer levels.
 const PARSED_DEPTH: usize = 512;
+
+const TOO_DEEP: &str = "it is nested too deeply, or contains itself";
 
 /// The largest power of ten of a `Decimal` that is written out in full. The reader refuses
 /// an exponent, and says so.
@@ -329,7 +342,7 @@ fn write_parsed(
     let refuse = |what: String| Err(Unwritable::Value(what));
     const NOT_FINITE: &str = "that is NaN or infinite, which JSON cannot hold";
     if depth > PARSED_DEPTH {
-        return refuse("it is nested too deeply, or contains itself".into());
+        return refuse(TOO_DEEP.into());
     }
     if value.is_none() {
         out.extend_from_slice(b"null");
