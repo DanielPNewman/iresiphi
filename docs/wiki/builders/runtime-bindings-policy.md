@@ -371,6 +371,24 @@ A runtime policy `dict`.
 - Policy never alters semantic results (output values, totals, or recipe hash); it only governs security boundaries, operational budgets, execution placement, and diagnostic/evidence verbosity.
 - All sources of a run are held in memory. When they take more than `limits["retained_bytes"]`, the run stops with `RESOURCE_LIMIT`; raise the limit for larger sources.
 
+### When naming a file gives access
+
+With all five access lists absent, a local binding grants access to its file and
+a destination grants access to its parent. Supplying any list disables both
+defaults. An empty list grants nothing. Remote access always needs an explicit
+entry. Choose the table format with `rsp.run(..., bundle_format="parquet")`.
+A policy containing `output_format` fails with `INVALID_POLICY`, even for null.
+
+| Python policy | Local access |
+| --- | --- |
+| `rsp.policy()` | Named inputs and destination |
+| `rsp.policy(read_roots=[])` | None |
+| `rsp.policy(read_roots="/in", output_roots=[])` | Read under /in only |
+| `rsp.policy(allowed_read_uris=[])` | None |
+| `rsp.policy(allowed_output_uris=[])` | None |
+| `rsp.policy(allowed_database_targets=[])` | None |
+| `rsp.policy([], "/out", allowed_read_uris=["s3://example/in/"])` | Write under /out, with remote reads under the named prefix |
+
 ### Example
 
 ```python

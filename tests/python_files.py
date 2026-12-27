@@ -480,6 +480,20 @@ class Files(unittest.TestCase):
         self.assertEqual(self.refused("INVALID_DECIMAL", rsp.run, recipe, {"items": bad}, rsp.policy(diagnostic_values=True)),
                          where + 'Found: {"amount":"ten"}\n' + fix)
 
+    def test_bundle_format_belongs_to_the_run(self):
+        missing = {"items": rsp.csv(self.root / "missing.csv")}
+        for value in (None, "csv", "parquet"):
+            self.refused("INVALID_POLICY", rsp.run, recipe, missing, {"output_format": value})
+
+    def test_any_access_list_disables_implicit_access(self):
+        self.assertEqual(self.amounts(self.files["items"], {}), [Decimal("1.50"), None])
+        for policy in (rsp.policy([]), rsp.policy(self.root, []), rsp.policy(allowed_read_uris=[]),
+                       rsp.policy(allowed_output_uris=[]), rsp.policy(allowed_database_targets=[]),
+                       rsp.policy(allowed_read_uris=["s3://example/in/"])):
+            self.refused("POLICY_DENIED", rsp.run, recipe, self.files, policy,
+                         destination=self.root / "denied")
+            self.assertFalse((self.root / "denied").exists())
+
     def test_a_policy_with_roots_decides_alone(self):
         inside = self.root / "allowed"
         inside.mkdir()
