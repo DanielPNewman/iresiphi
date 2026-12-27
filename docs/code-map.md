@@ -331,3 +331,6 @@ are in [the comparison](measurements/tools.md).
 | Recipe format and hashes | [decision-08](spec/decision-08.md) |
 | Errors and checks | [decision-09](spec/decision-09.md) |
 | Limits, cancelling and delivery | [decision-13](spec/decision-13.md) |
+
+`scripts/ci/advisories.py` checks locked packages against crates.io and RustSec.
+Its failure cases are in `scripts/ci/test_advisories.py`.

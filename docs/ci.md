@@ -75,3 +75,12 @@ GRANT SELECT ON public.items TO iresiphi_reader;
 
 Use `psql` for the fixture commands and configure local authentication for
 the fixture role. Install PyArrow to also exercise Parquet and Arrow parity.
+
+## Dependency audit
+
+Install with `cargo install cargo-audit --version 0.22.0 --locked`. Run
+`scripts/ci/local.sh audit` online. It checks every locked registry checksum and
+yank status against crates.io, refreshes RustSec once for both lockfiles and saves
+both reports in `advisories/`. Review the reasons and dates in
+`scripts/ci/advisories.toml`. Expiry warns locally and blocks release qualification.
+The other jobs can run separately without the audit.
