@@ -207,7 +207,7 @@ writing a function, as the [invoice review](../examples/authoring/invoice_review
   a summary. Each of its columns is a total, or is calculated from totals. A total is
   `sum`, `min`, `max`, `average`, `median`, `percentile`, `count_distinct`, `count`, or
   `single` for a looked-up value that every row of the group shares. `one_row_per=[]`
-  gives one row for everything.
+  gives one row for everything, and none when there are no rows to summarise.
 - `rsp.graduated(quantity, lower=..., upper=..., rate=..., bounds=..., scale=...)`
   evaluates marginal charges across tiers of a `.details()` schedule.
 - `rsp.window("ranked", over=review, columns=...)` computes partitioned ranking,
@@ -381,7 +381,7 @@ that the recipe does not have is an error:
 
 | Write | Reads |
 | --- | --- |
-| `rsp.csv(path)` | A CSV file in UTF-8, with the column names on line 1. An empty cell is null, except in a text field, where it is empty text. `\N` is null in any field. `null_tokens` names other texts instead, and `""` among them makes blank text null too. |
+| `rsp.csv(path)` | A CSV file in UTF-8, with the column names on line 1. An empty cell is null, except in a text field, where it is empty text. `\N` is null in any field. `null_tokens` names other texts instead, and `""` among them makes blank text null too. A cell that starts with two backslashes loses one, as the tables of a bundle need, so `\\server` reads as `\server`. |
 | `rsp.json(path)` | A JSON file. The source's `array` says where its rows are. It also takes [JSON held in memory](#json-from-an-api). |
 | `rsp.ndjson(path)` | An NDJSON file: one JSON value on each line, and each line is a row. The source needs no `array`. |
 | `rsp.xlsx(path, sheet="Review")` | One sheet, by its name or its position: `sheet=1` is the first. The column names are in row 1 unless you pass `header_row`, and what is above them is not read. |
@@ -471,8 +471,9 @@ allows only certain directories whatever files a caller names.
 ### When a delivery changes shape
 
 Bind next month's files to the same saved recipe and its hash stays the same. When a
-file no longer has a column or JSON field that the recipe reads, `recipe.validate(files, data_checks="full")`
-and the run both stop before any output is written. The diagnostic names the source and
+file no longer has a column or a required JSON field that the recipe reads, `recipe.validate(files, data_checks="full")`
+and the run both stop before any output is written. A nullable JSON field is looked for in
+all files together, [as below](#nullable-json-fields). The diagnostic names the source and
 the column or JSON pointer it expected, and lists the outputs that read it:
 
 - A CSV or XLSX column that is not in the header says how many columns no field reads.
@@ -485,8 +486,13 @@ the column or JSON pointer it expected, and lists the outputs that read it:
   headers, so it finds these with `data_checks="full"` or in the run. When the whole
   file is one record, validation reads it and says the same as the run.
 
+#### Nullable JSON fields
+
 For a nonempty JSON or NDJSON source, at least one record must supply each
-nullable field across all files. An explicit null anywhere along its path
+nullable field across all files. One record in any of the files is enough: when only
+some records or files give the value another name, the others read as null and nothing
+stops. Leave out `nullable=True` for a value that every record must have, and the run stops at
+a record without it. An explicit null anywhere along its path
 counts. A missing key does not. A parent with no child records supplies
 nothing. If this delivery intentionally omits a field, name it on the binding,
 for example `rsp.json(path, allow_absent_fields="discount")`. This leaves the
