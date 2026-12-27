@@ -83,6 +83,7 @@ TEXTS = "f9cb268fc45e782af780667703a6be409693fb63a2ffc3365a1506be5bca07cb"
 KEYS = "34c73e870e08a79c73ff458245a4fdf2c52cf2ae67a63a0c5dddbaafd812e97d"
 MEANS = "49ee19208bba35818dfd429f52d8c14f57f78fb458e0df61c438fdaca448c084"
 DATES = "07a1f8d7756a916349ecd2aba74be5833cfc6846bc25b4c288532c651b78e3ab"
+WHOLE_ELEMENTS = "677046e681e59fcd00e1f3872815e186df8c671b1ecd864dbae33bed0f0b9952"
 
 lines = rsp.source("lines", Line)
 prices = rsp.source("prices", Price)
@@ -784,6 +785,44 @@ class Layouts(unittest.TestCase):
         self.assertEqual([(row["order"], row["amount"]) for row in out],
                          [("o1", D("2.50")), ("o1", D(3)), ("o2", D(4))])
 
+    def test_a_list_of_plain_values(self):
+        # bindings/node/test/authoring.test.js makes the same recipe and expects the same hash.
+        class Whole(rsp.Record, identity="number"):
+            number = rsp.text(path="")
+
+        class Named(rsp.Record, identity="number"):
+            number = rsp.text()
+        for record, layout in ((Whole, {"array": ""}), (Named, {"array": "", "fields": {"number": ""}}),
+                               (Named, {"nested": [("", {"number": ""})]})):
+            with self.subTest(record=record.__name__, layout=layout):
+                invoices = rsp.source("invoices", record, **layout)
+                recipe = one_output(invoices, {"number": invoices.number})
+                self.assertEqual(recipe.hash, WHOLE_ELEMENTS)
+                out = collect(recipe, invoices='["INV-1", "INV-2"]')["out"]
+                self.assertEqual([(row["number"], row["_status"]) for row in out],
+                                 [("INV-1", "matched"), ("INV-2", "matched")])
+        # An empty header pointer is kept too, and None still means the field's own name.
+        placed = rsp.source("invoices", self.Item, array="/items", header={"order": ""}, fields={"id": None})
+        fields = one_output(placed, {"id": placed.id}).to_dict()["sources"][0]["projection"]["fields"]
+        self.assertEqual({name: field["path"] for name, field in fields.items()},
+                         {"order": "", "id": "/id", "amount": "cost"})
+
+    def test_one_field_in_two_records(self):
+        money = rsp.decimal()
+
+        class Charge(rsp.Record, identity="id"):
+            id = rsp.text()
+            amount = money
+
+        class Credit(rsp.Record, identity="id"):
+            id = rsp.text()
+            amount = money
+        charges, credits = rsp.source("charges", Charge), rsp.source("credits", Credit)
+        credit = charges.lookup(credits, on={"id": charges.id})
+        out = collect(one_output(charges, {"net": charges.amount - credit.amount}),
+                      charges="id,amount\n1,5.00\n", credits="id,amount\n1,1.50\n")["out"]
+        self.assertEqual(column(out, "net"), [D("3.50")])
+
 
 
 class Stacks(unittest.TestCase):
@@ -918,6 +957,62 @@ class Mistakes(unittest.TestCase):
         self.fails(TypeError, "X has no field 'idd'", lambda: type("X", (Line,), {}, identity="idd"))
         self.fails(TypeError, "rename the field", lambda: type("X", (rsp.Record,), {"lookup": rsp.text()}))
         self.fails(TypeError, "X needs an identity", lambda: rsp.source("x", type("X", (rsp.Record,), {})))
+
+    def test_one_field_with_two_names(self):
+        def chained():
+            class Rate(rsp.Record, identity="item"):
+                item = rsp.text()
+                per_kg = minimum = rsp.decimal()
+        self.fails(TypeError, "Rate.minimum is the same field as per_kg", chained)
+
+        def shared():
+            money = rsp.decimal()
+
+            class Rate(rsp.Record, identity="item"):
+                item = rsp.text()
+                per_kg = money
+                minimum = money
+        self.fails(TypeError, "Rate.minimum is the same field as per_kg", shared)
+        amount = rsp.decimal()
+        first = type("Charge", (rsp.Record,), {"id": rsp.text(), "amount": amount}, identity="id")
+        self.fails(TypeError, "Credit.fee is the same field as amount",
+                   lambda: type("Credit", (rsp.Record,), {"id": rsp.text(), "fee": amount}, identity="id"))
+        self.assertEqual(first.amount.name, "amount")  # the refused name left the first record as it was
+
+    def test_a_field_without_parentheses(self):
+        for name in ("text", "decimal", "integer", "boolean", "date", "timestamp", "month", "period"):
+            with self.subTest(name):
+                self.fails(TypeError, f"X.rate is the function {name}; call it, as in rate = rsp.{name}()",
+                           lambda: type("X", (rsp.Record,), {"rate": getattr(rsp, name)}))
+
+    def test_windows(self):
+        order = [{"field": "quantity"}]
+
+        def window(**definition):
+            return rsp.window("ranked", over=self.review, columns={"n": definition})
+        self.fails(TypeError, "window ranked: column 'n' needs a function", lambda: window(order_by=order))
+        self.fails(TypeError, "window ranked: column 'n' takes a dictionary",
+                   lambda: rsp.window("ranked", over=self.review, columns={"n": "row_number"}))
+        for function in ("lag", "lead", "running_sum", "running_min", "running_max"):
+            self.fails(TypeError, f"window ranked: column 'n' needs a value, the column that {function} reads",
+                       lambda: window(function=function, order_by=order))
+        for extra in ({}, {"value": "quantity"}):
+            self.fails(TypeError, "window ranked: column 'n' has no function 'row_numbr'; use one of row_number",
+                       lambda: window(function="row_numbr", order_by=order, **extra))
+        self.fails(TypeError, "window ranked: column 'n' takes the name of a column as its value",
+                   lambda: window(function="lag", order_by=order, value=self.review.quantity))
+        for function in ("row_number", "rank", "dense_rank", "running_count"):
+            ranked = window(function=function, order_by=order)
+            recipe = rsp.recipe("ranked", [self.review, ranked])
+            self.assertEqual(column(collect(recipe, lines=LINES, prices=PRICES)["ranked"], "n"), [2, 3, 1, 4])
+            again = rsp.window("again", over=ranked, columns={"m": {"function": "row_number", "order_by": order}})
+            for value in (ranked.n, ranked.n + 1, again.n, again.m):
+                self.fails(TypeError, f"{value} comes from a window", value.max)
+        # What the message says to do instead.
+        total = rsp.output("total", one_row_per=[], columns={"quantity": ranked.quantity.sum(), "n": rsp.count(ranked)})
+        out = collect(rsp.recipe("total", [self.review, ranked, total]), lines=LINES, prices=PRICES)["total"]
+        self.assertEqual([(row["quantity"], row["n"]) for row in out], [(D(11), 4)])
+        self.fails(TypeError, "comes from a lookup", ranked.price.sum)
 
     def test_expressions(self):
         self.fails(TypeError, "lines.quantity is decimal, but lines.sku is text",
