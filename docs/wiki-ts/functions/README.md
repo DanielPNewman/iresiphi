@@ -167,6 +167,7 @@ rsp.json(
 - A `string` is always a file path; pass in-memory JSON text as `Buffer.from(text)`.
 - An array is always read as multiple inputs; wrap a parsed JSON array document as `rsp.json([parsedArray])`.
 - Passing raw bytes (`Buffer.from(await res.arrayBuffer())`) preserves exact decimal digits and 64-bit integers (`JSON.parse` loses trailing zeros like `1.10` and rounds integers past `2^53`). `NaN` and `Infinity` are rejected.
+- A UTF-8 byte order mark at the start of a file or of raw bytes is left out, and is still part of the fingerprint.
 - Input buffers are copied when bound; duplicate JSON object keys fail with `DUPLICATE_JSON_KEY`.
 
 #### Example
@@ -197,7 +198,7 @@ rsp.ndjson(path: Files, formats?: Formats & {allowAbsentFields?: string[]}): Bin
 - **`formats`** *(optional)*: [`Formats`](#formats).
 - **`formats.allowAbsentFields`** *(optional)*: Names of nullable fields that no record needs to have.
 
-Do not set `array` or `header` on `source()` for NDJSON (for `nested`, start from `''`). Blank lines are allowed only at the end of the file; multi-line values fail with `INVALID_JSON`.
+Do not set `array` or `header` on `source()` for NDJSON (for `nested`, start from `''`). Blank lines are allowed only at the end of the file; multi-line values fail with `INVALID_JSON`. A UTF-8 byte order mark may start the file, but not another line.
 
 #### Example
 
