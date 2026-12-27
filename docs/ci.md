@@ -18,7 +18,7 @@ jobs:
   tests with `IRESIPHI_COLUMNS=split`, which splits even small files over several threads,
   `cargo test --locked --doc` for the examples in doc comments, the dependency-notice diff, the
   100,000-line workload with cancellation, and the customer/month workload. The toolchain
-  comes from `rust-toolchain.toml`.
+  comes from `rust-toolchain.toml`, which also names `rustfmt`.
 - **wheels.** cp312 and cp313 wheels built from the sdist and audited inside the
   pinned manylinux_2_28 image, then installed and tested offline on glibc 2.28.
 - **node.** The napi-rs addon built and tested, with `cargo fmt --manifest-path Cargo.toml -- --check` and the strict TypeScript check,
