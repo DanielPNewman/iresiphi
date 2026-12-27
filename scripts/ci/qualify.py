@@ -99,6 +99,10 @@ def python_tests(evidence, abi):
                 re.findall(r"^\S+ \((\S+)\) \.\.\. (ok|FAIL|ERROR|skipped '.*')$", text, re.M)}
     skipped = [(case, outcome[len("skipped '"):-1]) for case, outcome in outcomes.items()
                if outcome.startswith("skipped")]
+    # A skip that is written in another way, as that of a part of a test is, is counted only here.
+    counted = re.fullmatch(r"OK(?: \(skipped=(\d+)\))?", verdict.group(1))
+    if not counted or int(counted.group(1) or 0) != len(skipped):
+        sys.exit(f"{abi}: the installed-wheel suite ended with {verdict.group(1)}, but shows {len(skipped)} skipped tests")
     libc = re.search(r"\('glibc', '([\d.]+)'\)", text)
     return int(ran.group(1)), verdict.group(1), skipped, libc.group(1) if libc else "unknown", outcomes
 

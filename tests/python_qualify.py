@@ -1,5 +1,6 @@
 """scripts/ci/qualify.py writes a record only for complete, passing evidence."""
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -95,7 +96,7 @@ class Qualify(unittest.TestCase):
             text = log.read_text()
             for reason in (NO_ARROW, NO_PANDAS):
                 text = text.replace(f"skipped '{reason}'", "ok")
-            log.write_text(text)
+            log.write_text(text.replace("(skipped=4)", "(skipped=2)"))
         done = qualify(self.out)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("| Parquet, Arrow IPC, arrow_table | experimental | passed (1) | passed (1) |", done.stdout)
@@ -112,8 +113,28 @@ class Qualify(unittest.TestCase):
             self.refused(f"unexplained or unsupported skip: {PANDAS}")
         log.write_text(text.replace(PANDAS, PANDAS + "_unrelated"))
         self.refused(f"unexplained or unsupported skip: {PANDAS}_unrelated")
-        log.write_text(text.replace(PANDAS, PANDAS + "_unrelated").replace(f"skipped '{NO_PANDAS}'", "ok"))
+        log.write_text(text.replace(PANDAS, PANDAS + "_unrelated").replace(f"skipped '{NO_PANDAS}'", "ok")
+                       .replace("(skipped=4)", "(skipped=3)"))
         self.refused("no installed-wheel test checks arrow_table from pandas")
+
+    def test_a_skip_that_is_not_listed_as_a_whole_test_is_not_recorded(self):
+        class Skips(unittest.TestCase):
+            def test_quoted(self):
+                self.skipTest("can't load the fixture")
+
+            def test_part(self):
+                with self.subTest(source="csv"):
+                    self.skipTest("disabled")
+        log = self.out / "cp312-cp312-clean-install.txt"
+        text = log.read_text()
+        for name in ("test_quoted", "test_part"):
+            shown = io.StringIO()
+            unittest.TextTestRunner(shown, verbosity=2).run(Skips(name))
+            [line] = [line for line in shown.getvalue().splitlines() if "... skipped" in line]
+            log.write_text(line + "\n" + text.replace("(skipped=4)", "(skipped=5)"))
+            self.refused("ended with OK (skipped=5), but shows 4 skipped tests")
+        log.write_text(text.replace("(skipped=4)", "(skipped=4, expected failures=1)"))
+        self.refused("expected failures=1")
 
     def test_a_failed_job_is_not_recorded(self):
         summary = self.out / "summary.txt"
@@ -127,7 +148,8 @@ class Qualify(unittest.TestCase):
     def test_a_supported_source_that_was_skipped_is_not_recorded(self):
         log = self.out / "cp312-cp312-clean-install.txt"
         log.write_text(log.read_text().replace("(python_files.Files.test_an_xlsx_sheet) ... ok",
-                                               "(python_files.Files.test_an_xlsx_sheet) ... skipped 'no'"))
+                                               "(python_files.Files.test_an_xlsx_sheet) ... skipped 'no'")
+                       .replace("(skipped=4)", "(skipped=5)"))
         self.refused("unexplained or unsupported skip: python_files.Files.test_an_xlsx_sheet")
 
     def test_a_failing_node_version_is_not_recorded(self):
