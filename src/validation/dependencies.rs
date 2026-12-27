@@ -140,8 +140,9 @@ fn reads(r: &Recipe, declaration: &Declaration) -> Vec<Declaration> {
     }
 }
 
-/// Whether graduated charges, and nothing else, read the relationship `id`. Its records
-/// are then a schedule of rates, which any number of lines share.
+/// Whether graduated charges, and nothing else, read the records that the relationship
+/// `id` leads to, through it or another. They are then a schedule of rates, which any
+/// number of lines share.
 pub(crate) fn only_graduated(r: &Recipe, id: &str) -> bool {
     let mut tiers = r.outputs.iter().flat_map(|out| &out.graduated);
     if !tiers.any(|tier| tier.relationship == id) {
@@ -152,7 +153,9 @@ pub(crate) fn only_graduated(r: &Recipe, id: &str) -> bool {
     let keys = r.relationships.iter();
     let keys = keys.flat_map(|rel| relationship_dependencies(r, rel));
     let mut reads = outputs.chain(features).chain(keys);
-    !reads.any(|read| matches!(read, Declaration::Relationship(other) if other == id))
+    let schedule = r.relationship(id).map(|rel| &rel.to);
+    let leads_there = |other: &str| r.relationship(other).map(|rel| &rel.to) == schedule;
+    !reads.any(|read| matches!(read, Declaration::Relationship(other) if leads_there(&other)))
 }
 
 fn output_reads(r: &Recipe, out: &Output) -> Vec<Declaration> {

@@ -194,7 +194,7 @@ rsp.graduated(quantity, *, lower, upper, rate, bounds, scale, rounding="half_eve
 | `bounds` | Band endpoint convention: `"half_open"`, `"inclusive"`, `"upper_inclusive"`, or `"exclusive"`. |
 | `scale`, `rounding` | Decimal places (`0` to `38`) and rounding mode (`"half_even"`, `"toward_zero"`, `"ceiling"`, or `"away_from_zero"`). |
 
-Many rows can share a schedule. That is reported as `DETAIL_MULTIPLE_PARENTS` only when something other than a graduated charge reads the schedule too.
+Many rows can share a schedule. That is reported as `DETAIL_MULTIPLE_PARENTS` only when something other than a graduated charge reads the schedule too, through the same details or another lookup.
 
 `usage.csv`:
 
@@ -312,8 +312,8 @@ u1 63.00 65.00
 
 Of these 15 units, `"half_open"` charges 9 at 5.00 and 6 at 3.00, and `"upper_inclusive"`
 charges 10 at 5.00 and 5 at 3.00. For bands that touch, `"inclusive"` counts the shared
-unit twice and `"exclusive"` leaves it out, so an integer quantity that reaches it gets no
-charge.
+unit twice and `"exclusive"` leaves it out. An integer quantity gets no charge when any two
+bands of its schedule share a unit or leave one out between them, even beyond the quantity.
 
 ---
 

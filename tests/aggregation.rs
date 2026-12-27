@@ -2186,6 +2186,26 @@ fn bands_that_are_read_as_details_too_still_warn_that_they_are_shared() {
     assert_eq!(shared_detail_warnings(&report), 1);
     let shared = row(&report.tables["bands_used"], &[("id", "a")]);
     assert_eq!(text(&shared["_status"]), "ambiguous");
+
+    // A lookup that leads to the same bands gives a shared one to several lines.
+    let mut looked_up = ledger_with_bands();
+    let lookup = json!({
+        "id": "band", "from": "lines", "to": "bands", "from_keys": ["currency"],
+        "to_keys": ["currency"], "cardinality": "many_to_one",
+        "range_keys": [{"value": "billed", "lower": "lower", "upper": "upper", "bounds": "half_open"}]
+    });
+    let relationships = looked_up.doc["relationships"].as_array_mut().unwrap();
+    relationships.push(lookup);
+    assert_eq!(shared_detail_warnings(&looked_up.succeeded()), 0);
+    let rate = json!({"op": "field", "source": "bands", "field": "rate", "path": ["band"]});
+    looked_up.doc["outputs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id": "looked_up", "anchor": "lines",
+            "columns": [named("id", field("lines", "id")), named("rate", rate)]
+        }));
+    assert_eq!(shared_detail_warnings(&looked_up.succeeded()), 1);
 }
 
 #[test]

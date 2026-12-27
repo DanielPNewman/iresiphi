@@ -380,7 +380,7 @@ const charges = rsp.output('charges', {
 });
 ```
 
-Many rows can share a schedule. That is reported as `DETAIL_MULTIPLE_PARENTS` only when something other than a graduated charge reads the schedule too.
+Many rows can share a schedule. That is reported as `DETAIL_MULTIPLE_PARENTS` only when something other than a graduated charge reads the schedule too, through the same details or another lookup.
 
 A decimal `quantity` is a width, so `bounds` does not change its charge where one band ends and the next begins. An integer `quantity` counts units from 1, and `bounds` says which band has the unit at the end of one. With bands of 0 to 10 at 5.00 and from 10 at 3.00, 15 whole units are charged:
 
@@ -389,7 +389,7 @@ A decimal `quantity` is a width, so `bounds` does not change its charge where on
 | `'half_open'` | 9 | 6 | 63.00 |
 | `'upper_inclusive'` | 10 | 5 | 65.00 |
 
-For bands that touch, `'inclusive'` counts the shared unit twice and `'exclusive'` leaves it out, so an integer quantity that reaches it gets no charge.
+For bands that touch, `'inclusive'` counts the shared unit twice and `'exclusive'` leaves it out. An integer quantity gets no charge when any two bands of its schedule share a unit or leave one out between them, even beyond the quantity.
 
 When the first ten units belong to the first band, use `'upper_inclusive'`:
 
