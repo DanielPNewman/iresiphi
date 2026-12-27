@@ -25,8 +25,8 @@ run each stage yourself or keep intermediate datasets.
   stacks of outputs from differently shaped sources, and allocation of a quantity onto
   a population.
 - Rebinding: a saved recipe runs on a fresh delivery that fits its declared sources,
-  with the same hash. A delivery that doesn't fit is refused with a diagnostic that names
-  the field. Nothing is published from a failed run.
+  with the same hash. A delivery that doesn't fit is refused with a diagnostic that says
+  what is wrong. Nothing is published from a failed run.
 - Evidence: every run records evidence for records that didn't resolve, and for every
   record when asked, so you can trace a result back to its inputs.
 - Review: `explain` and the saved document's diff show what a recipe change affects.
