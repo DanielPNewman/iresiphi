@@ -11,10 +11,10 @@ use super::super::{
     check_cancel,
     columnar::{
         self, CHUNK_ROWS, check_row_groups, check_types, decode_arrow_timestamp, logical_type,
-        validate_decimal,
+        root_of, validate_decimal,
     },
     formats::Formats,
-    parquet_int96::check_int96,
+    parquet_int96::Int96Column,
 };
 use super::takes::Take;
 use super::{GiveUp, Read};
@@ -99,13 +99,17 @@ impl<'a> ArrayReader<'a> {
         let columns = check_types(self.source, metadata.schema(), self.formats);
         let columns = columns.map_err(|_| GiveUp)?;
         let schema = metadata.parquet_schema();
-        let mask = ProjectionMask::roots(schema, columns.iter().copied());
+        let roots = columns
+            .iter()
+            .map(|c| root_of(schema, metadata.schema(), *c));
+        let roots: Vec<usize> = roots.collect::<Option<_>>().ok_or(GiveUp)?;
+        let mask = ProjectionMask::roots(schema, roots.iter().copied());
         let groups = metadata.metadata();
         check_row_groups(groups, &mask, limits, self.cancel).map_err(|_| GiveUp)?;
         // A column of a type that a field can have is one of values.
-        let leaves = columns.iter().map(|column| {
+        let leaves = roots.iter().map(|root| {
             let mut leaves = 0..schema.num_columns();
-            leaves.find(|leaf| schema.get_column_root_idx(*leaf) == *column)
+            leaves.find(|leaf| schema.get_column_root_idx(*leaf) == *root)
         });
         let leaves: Vec<usize> = leaves.collect::<Option<_>>().ok_or(GiveUp)?;
         let mut rows = Vec::with_capacity(groups.num_row_groups());
@@ -245,11 +249,8 @@ impl<'a> ParquetColumns<'a> {
         for group in run {
             check_cancel(self.reader.cancel).map_err(|_| GiveUp)?;
             let own = self.metadata.schema().field(column);
-            let row_group = self.metadata.metadata().row_group(group);
-            let checked = check_int96(&self.bytes, row_group, leaf, own, self.reader.cancel);
-            checked.map_err(|_| GiveUp)?;
             let own_type = own.data_type();
-            let chunk = row_group.column(leaf);
+            let chunk = self.metadata.metadata().row_group(group).column(leaf);
             // Only such texts are checked to be UTF-8 when they are read.
             let checked = chunk.column_descr().converted_type() == ConvertedType::UTF8;
             if is_text(logical_type(own_type)) && !checked {
@@ -260,7 +261,7 @@ impl<'a> ParquetColumns<'a> {
                 has_entries && is_text(own_type)
             });
             let metadata = once.unwrap_or(&self.metadata).clone();
-            let mask = ProjectionMask::roots(metadata.parquet_schema(), [column]);
+            let mask = ProjectionMask::leaves(metadata.parquet_schema(), [leaf]);
             let bytes = self.bytes.clone();
             let batches = ParquetRecordBatchReaderBuilder::new_with_metadata(bytes, metadata)
                 .with_row_groups(vec![group])
@@ -268,8 +269,18 @@ impl<'a> ParquetColumns<'a> {
                 .with_batch_size(BATCH_ROWS)
                 .build();
             let before = taking.len();
+            let (file, schema) = (Arc::new(self.bytes.clone()), self.metadata.schema());
+            let groups = group..group + 1;
+            let mut old = Int96Column::new(&file, self.metadata.metadata(), schema, leaf, groups);
             for batch in batches.map_err(|_| GiveUp)? {
-                taking.add(batch.map_err(|_| GiveUp)?.column(0))?;
+                let batch = batch.map_err(|_| GiveUp)?;
+                let looked = old
+                    .as_mut()
+                    .map_or(Ok(None), |old| old.look(batch.num_rows()));
+                if looked.map_err(|_| GiveUp)?.is_some() {
+                    return Err(GiveUp);
+                }
+                taking.add(batch.column(0))?;
             }
             // In a sound file, all columns of a row group have as many values as it says.
             if taking.len() - before != self.rows[group] {

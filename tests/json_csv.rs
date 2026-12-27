@@ -1550,9 +1550,13 @@ fn columnar_dates_end_where_the_calendar_of_other_files_does() {
 }
 
 /// A Parquet file of old timestamps, each a day before or after 1970 and nanoseconds in it.
-/// The column `other` always has one that does not fit in 64 bits.
-fn int96_file(times: &[Option<(i32, u64)>]) -> Vec<u8> {
+/// The column `other` always has one that does not fit in 64 bits. The file says that they are
+/// read in `unit`. Without one it says nothing, and also has a group without columns, which
+/// the schema of Arrow leaves out.
+fn int96_file(times: &[Option<(i32, u64)>], unit: Option<arrow_schema::TimeUnit>) -> Vec<u8> {
+    use arrow_schema::{DataType, Field, Schema};
     use parquet::data_type::{ByteArray, ByteArrayType, Int96, Int96Type};
+    use parquet::file::{metadata::KeyValue, properties::WriterProperties};
     use parquet::{file::writer::SerializedFileWriter, schema::parser::parse_message_type};
     let int96 = |(day, nanos): (i32, u64)| {
         let mut value = Int96::new();
@@ -1560,11 +1564,24 @@ fn int96_file(times: &[Option<(i32, u64)>]) -> Vec<u8> {
         value.set_data(nanos as u32, (nanos >> 32) as u32, day);
         value
     };
-    let schema =
-        "message m { required binary id (UTF8); optional int96 at; required int96 other; }";
-    let schema = std::sync::Arc::new(parse_message_type(schema).unwrap());
+    let empty = unit.map_or("optional group empty {}", |_| "");
+    let columns = "required binary id (UTF8); optional int96 at; required int96 other;";
+    let schema = parse_message_type(&format!("message m {{ {empty} {columns} }}")).unwrap();
+    let mut properties = WriterProperties::builder();
+    if let Some(unit) = unit {
+        let time = DataType::Timestamp(unit, None);
+        let read_as = Schema::new(vec![
+            Field::new("id", DataType::Utf8, false),
+            Field::new("at", time.clone(), true),
+            Field::new("other", time, false),
+        ]);
+        let encoded = parquet::arrow::encode_arrow_schema(&read_as);
+        let hint = KeyValue::new(parquet::arrow::ARROW_SCHEMA_META_KEY.into(), encoded);
+        properties = properties.set_key_value_metadata(Some(vec![hint]));
+    }
+    let (schema, properties) = (schema.into(), properties.build().into());
     let mut file = Vec::new();
-    let mut writer = SerializedFileWriter::new(&mut file, schema, Default::default()).unwrap();
+    let mut writer = SerializedFileWriter::new(&mut file, schema, properties).unwrap();
     // Two row groups, the second with all records, so that a later one is looked at too.
     for times in [&times[..1], times] {
         let ids =
@@ -1603,7 +1620,10 @@ fn an_old_parquet_timestamp_is_exact_or_refused() {
         One::new("parquet", file, None, fields(column)).setting("timezone", json!("UTC"))
     };
     let (first, last) = ((-106_752, 763_145_224_192), (106_751, 85_636_854_775_807));
-    let file = int96_file(&[None, Some(first), Some((20_000, DAY - 1)), Some(last)]);
+    let file = int96_file(
+        &[None, Some(first), Some((20_000, DAY - 1)), Some(last)],
+        None,
+    );
     let rows = one(&file, "at").read().unwrap();
     let times: Vec<_> = rows.iter().map(|row| row.fields["at"].clone()).collect();
     let time = |value: &str| Value::Timestamp {
@@ -1626,12 +1646,54 @@ fn an_old_parquet_timestamp_is_exact_or_refused() {
     // A nanosecond before and after those, and the day that many programs write for no end.
     let outside = [(first.0, first.1 - 1), (last.0, last.1 + 1), (2_932_896, 0)];
     for outside in outside {
-        let file = int96_file(&[None, Some((0, 0)), Some(outside)]);
+        let file = int96_file(&[None, Some((0, 0)), Some(outside)], None);
         let error = one(&file, "at").read().unwrap_err();
         assert_eq!(error.code, "INVALID_TIMESTAMP", "{outside:?}");
-        assert!(error.message.contains("column at has"), "{error:?}");
+        // The first row group has one record, and a missing value counts as one too.
+        assert!(
+            error.message.contains("record 4, column at has"),
+            "{error:?}"
+        );
     }
     assert_eq!(one(&file, "other").code(), "INVALID_TIMESTAMP");
+
+    // What the reader adds up is a signed number, and one of a larger unit has more room.
+    let file = int96_file(&[None, Some((-106_752, u64::MAX))], None);
+    assert_eq!(one(&file, "at").code(), "INVALID_TIMESTAMP");
+    use arrow_schema::TimeUnit::{Microsecond, Millisecond, Second};
+    for unit in [Second, Millisecond, Microsecond] {
+        let file = int96_file(&[None, Some((2_932_896, 0))], Some(unit));
+        let rows = one(&file, "at").read().unwrap();
+        assert_eq!(rows[2].fields["at"], time("9999-12-31T00:00:00Z"));
+    }
+    // Each part is taken to the unit by itself, so this is one microsecond too early.
+    let early = Some((-106_751_992, 71_945_224_191_999));
+    let error = one(&int96_file(&[None, early], Some(Microsecond)), "at").read();
+    let error = error.unwrap_err();
+    assert_eq!(error.code, "INVALID_TIMESTAMP");
+    assert!(
+        error.message.contains("a 64-bit count of the unit"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn an_old_parquet_timestamp_is_looked_at_when_its_record_is_read() {
+    let mut times = vec![Some((0, 0)); 3_000];
+    times[2_000] = Some((2_932_896, 0));
+    let file = int96_file(&times, None);
+    let fields = json!({"id": string("id"),
+        "at": {"path": "at", "data_type": {"kind": "timestamp"}}});
+    let mut one = One::new("parquet", &file, None, fields).setting("timezone", json!("UTC"));
+    let error = one.read().unwrap_err();
+    assert_eq!(error.code, "INVALID_TIMESTAMP");
+    assert!(
+        error.message.contains("record 2002, column at has"),
+        "{error:?}"
+    );
+    // Only as much of the column is looked at as is read.
+    one.policy.limits.lookup_rows = 1_500;
+    assert_eq!(one.code(), "RESOURCE_LIMIT");
 }
 
 #[test]

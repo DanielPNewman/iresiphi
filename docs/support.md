@@ -105,10 +105,11 @@ with `RESOURCE_LIMIT` when one is over. Nested values and floating-point
 columns cannot be projected.
 
 Old Parquet files, and some that Spark writes, hold timestamps as `INT96`. They are read
-exactly from 1677-09-21 to 2262-04-11. A projected column with one outside that range is
-refused with `INVALID_TIMESTAMP`, by a run and by `inspect`, unless the file itself says
-that the column is read in a unit larger than a nanosecond. Write such a column with
-64-bit timestamps in microseconds instead.
+exactly from `1677-09-21T00:12:43.145224192Z` to `2262-04-11T23:47:16.854775807Z`. One
+outside that range is refused with `INVALID_TIMESTAMP`, unless the file itself says that the
+column is read in a unit larger than a nanosecond. A run looks at the columns that it
+projects, and `inspect` at every column that is not inside another. Write such a column
+with 64-bit timestamps in microseconds instead.
 
 ### PostgreSQL limits
 
