@@ -220,6 +220,10 @@ rsp.status(rows=None)
 A row of a summary is `"matched"` too, unless one of its rows did not resolve, which
 makes it `"unresolved"`, or a total left out a null, which makes it `"incomplete"`.
 
+To find every row with a problem, write `rsp.status() != "matched"`. Comparing with a word
+that the row cannot have, such as `"unresolved"` for a row of a source or `"Unmatched"`
+with a capital, is not an error: it finds no rows.
+
 `_reason` then counts each cause in the rows it summarises, the most frequent first, and
 names each total that left out a null. Supplier `s2` above has this one:
 
