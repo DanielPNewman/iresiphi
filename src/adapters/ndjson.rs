@@ -1,20 +1,25 @@
 //! Read NDJSON files, which hold one JSON value on each line.
 //!
 //! The lines become the elements of a JSON array, and the JSON reader reads that.
-use super::{check_cancel, err, json::string_stop};
+use super::{
+    check_cancel, err,
+    json::{mark_length, string_stop},
+};
 use crate::model::*;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-/// The JSON document a file of `binding` holds: its bytes, or for NDJSON an array of
-/// its lines.
+/// The JSON document a file of `binding` holds: its bytes without a byte order mark, or for
+/// NDJSON an array of its lines.
 pub(super) fn json_document(
     binding: &Binding,
     bytes: Arc<Vec<u8>>,
     cancel: &AtomicBool,
 ) -> Result<Arc<Vec<u8>>> {
+    let mark = mark_length(&bytes);
     match binding.adapter {
-        Adapter::Ndjson => array_of_lines(&bytes, cancel).map(Arc::new),
+        Adapter::Ndjson => array_of_lines(&bytes[mark..], cancel).map(Arc::new),
+        _ if mark > 0 => Ok(Arc::new(bytes[mark..].to_vec())),
         _ => Ok(bytes),
     }
 }
