@@ -98,7 +98,13 @@ def _leave_out(rows: LeaveOut | None) -> dict[str, Any] | None:
     return None if rows is None else {column: plain(texts) for column, texts in rows.items()}
 
 
-def json(path: Json | Iterable[Json], *, date_format: DateFormat | None = None,
+def _absences(names: str | Sequence[str] | None) -> list[str] | None:
+    if names is None:
+        return None
+    return [names] if isinstance(names, str) else list(names)
+
+
+def json(path: Json | Iterable[Json], *, allow_absent_fields: str | Sequence[str] | None = None, date_format: DateFormat | None = None,
          timestamp_format: DateFormat | None = None,
          timezone: DateFormat | None = None,
          number_format: NumberFormat | None = None) -> dict[str, Any]:
@@ -118,19 +124,19 @@ def json(path: Json | Iterable[Json], *, date_format: DateFormat | None = None,
     ``number_format`` is for numbers held as text. A JSON number is always read as it is."""
     one = isinstance(path, (str, os.PathLike, bytes, bytearray, memoryview, Mapping)) or not isinstance(path, Iterable)
     return _binding(_document(path, False) if one else [_document(each, True) for each in path], "json",
-                    {"date_format": date_format, "timestamp_format": timestamp_format,
+                    {"allow_absent_fields": _absences(allow_absent_fields), "date_format": date_format, "timestamp_format": timestamp_format,
                      "timezone": timezone, "number_format": number_format})
 
 
-def ndjson(path: Files, *, date_format: DateFormat | None = None,
+def ndjson(path: Files, *, allow_absent_fields: str | Sequence[str] | None = None, date_format: DateFormat | None = None,
            timestamp_format: DateFormat | None = None,
            timezone: DateFormat | None = None,
            number_format: NumberFormat | None = None) -> dict[str, Any]:
     """An NDJSON file: one JSON value on each line, and each line is a row.
 
     ``number_format`` is for numbers held as text. A JSON number is always read as it is."""
-    return _file(path, "ndjson", date_format=date_format, timestamp_format=timestamp_format,
-                 timezone=timezone, number_format=number_format)
+    return _file(path, "ndjson", allow_absent_fields=_absences(allow_absent_fields), date_format=date_format,
+                 timestamp_format=timestamp_format, timezone=timezone, number_format=number_format)
 
 
 def csv(path: Files, *, header_row: int | None = None, encoding: str | None = None,

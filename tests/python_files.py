@@ -52,6 +52,89 @@ class Files(unittest.TestCase):
         self.assertNotIn(str(self.root), str(raised.exception))
         return str(raised.exception)
 
+    def test_json_presence_across_records(self):
+        listed = rsp.source("items", Item, array="")
+        base = rsp.recipe("items", rsp.output("out", one_row_per=listed, columns={"amount": listed.amount}))
+        for adapter, places in ((rsp.json, (True, False)), (rsp.ndjson, (False,))):
+            for memory in places:
+                def file(rows):
+                    text = json.dumps(rows) if adapter is rsp.json else "\n".join(map(json.dumps, rows))
+                    return text.encode() if memory else self.write("items.json", text)
+
+                def check(rows, expected, path="/amount", **options):
+                    doc = json.loads(base.to_json())
+                    doc["sources"][0]["projection"]["fields"]["amount"]["path"] = path
+                    r = rsp.Recipe.from_json(json.dumps(doc))
+                    files = {"items": adapter(file(rows), **options)}
+                    if isinstance(expected, str):
+                        destination = self.root / "refused"
+                        self.refused(expected, rsp.run, r, files, destination=destination)
+                        self.assertFalse(destination.exists())
+                        self.assertFalse(r.validate(files, data_checks="full")["valid"])
+                    else:
+                        with rsp.run(r, files) as run:
+                            self.assertEqual([row["amount"] for row in run.rows("out")], expected)
+
+                missing = [{"id": "1"}]
+                check([], [])
+                check(missing, "INVALID_PROJECTION")
+                # The second input alone supplies the field. The first is complete
+                # before the next one starts and must not trigger an early refusal.
+                first = file(missing)
+                if not memory:
+                    first = first.rename(self.root / "first.json")
+                last = file([{"id": "2", "amount": 3}])
+                with rsp.run(base, {"items": adapter([first, last])}) as result:
+                    self.assertEqual([row["amount"] for row in result.rows("out")], [None, Decimal(3)])
+                check([{"id": "1"}, {"id": None}], "NULL_REQUIRED")
+                check([{"id": "1", "amount": None}], [None])
+                check(missing + [{"id": "2", "amount": 3}], [None, Decimal(3)])
+                check([{"id": "1", "p": None}], [None], "/p/amount")
+                check([{"id": "1", "p": {}}], "INVALID_PROJECTION", "/p/amount")
+                check(missing, "INVALID_PROJECTION", "/p/amount")
+                check([{}], "NULL_REQUIRED")
+                check(missing, [None], allow_absent_fields="amount")
+                for names in ("unknown", "id", ["amount", "amount"]):
+                    check(missing, "INVALID_BINDING", allow_absent_fields=names)
+
+    def test_only_records_supply_inherited_and_header_fields(self):
+        listed = rsp.source("items", Item, array="")
+        base = rsp.recipe("items", rsp.output("out", one_row_per=listed, columns={"amount": listed.amount}))
+        for header in (True, False):
+            doc = json.loads(base.to_json())
+            projection = doc["sources"][0]["projection"]
+            if header:
+                projection["array"] = "/children"
+                projection["fields"]["amount"]["header"] = True
+            else:
+                projection["each"] = [{"path": "/children", "inherit": ["amount"]}]
+            r = rsp.Recipe.from_json(json.dumps(doc))
+            empty = {"amount": 5, "children": []}
+            parent = {"children": [{"id": "1"}]}
+            for disk in (True, False):
+                def inputs(*parents):
+                    documents = parents if header else [parents]
+                    return rsp.json([self.write(f"{n}.json", json.dumps(value)) if disk
+                                     else json.dumps(value).encode() for n, value in enumerate(documents)])
+
+                self.refused("INVALID_PROJECTION", rsp.run, r, {"items": inputs(empty, parent)})
+                supplied = {**parent, "amount": None, "children": [{"id": "2"}]}
+                with rsp.run(r, {"items": inputs(empty, parent, supplied)}) as run:
+                    self.assertEqual([row["amount"] for row in run.rows("out")], [None, None])
+
+    def test_sources_sharing_json_check_fields_separately(self):
+        first = rsp.source("first", Item, array="")
+        second = rsp.source("second", Item, array="")
+        r = rsp.recipe("both", [rsp.output("a", one_row_per=first, columns={"value": first.amount}),
+                                rsp.output("b", one_row_per=second, columns={"value": second.amount})])
+        doc = json.loads(r.to_json())
+        doc["sources"][1]["projection"]["fields"]["amount"]["path"] = "/other"
+        shared = rsp.json(b'[{"id":"1","amount":1}]')
+        message = self.refused("INVALID_PROJECTION", rsp.run, rsp.Recipe.from_json(json.dumps(doc)),
+                               {"first": shared, "second": shared})
+        self.assertIn("/other", message)
+        self.assertIn("second", message)
+
     def test_each_file_type(self):
         self.assertEqual(self.amounts(rsp.csv(self.items)), [Decimal("1.50"), None])
         self.assertEqual(self.amounts(rsp.csv(self.write("a.txt", "id;amount\n'1';1.50\n2;-\n"),

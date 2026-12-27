@@ -177,3 +177,7 @@ does not cancel them. Batches are copies, limited to 8192 rows per call. Memory
 reports and evidence are materialized in full at completion; use bundle delivery
 for outputs where copying a complete report is too costly. No streaming or
 zero-copy transport is claimed. Bound validate/explain calls are synchronous.
+
+On JSON and NDJSON bindings, use `allowAbsentFields: ["discount"]` to allow a
+nullable field to be missing from every record of a delivery. An explicit null
+on the path counts as supplied. Empty sources pass.

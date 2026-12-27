@@ -20,8 +20,8 @@ Name the file a source is read from, or a list of files. `json` also reads [JSON
 ### Syntax
 
 ```python
-iresiphi.json(path, *, date_format=None, timestamp_format=None, timezone=None, number_format=None)
-iresiphi.ndjson(path, *, date_format=None, timestamp_format=None, timezone=None, number_format=None)
+iresiphi.json(path, *, allow_absent_fields=None, date_format=None, timestamp_format=None, timezone=None, number_format=None)
+iresiphi.ndjson(path, *, allow_absent_fields=None, date_format=None, timestamp_format=None, timezone=None, number_format=None)
 iresiphi.csv(path, *, header_row=None, encoding=None, delimiter=None, quote=None,
              null_tokens=None, leave_out=None, date_format=None, timestamp_format=None,
              timezone=None, number_format=None)
@@ -191,6 +191,12 @@ rsp.json([fetch(f"weeks/{week}") for week in weeks])  # several documents as one
 - Evidence and errors name a document by its place in the list, as they do a file. Its fingerprint is the SHA-256 of the bytes, or of the JSON that a parsed value was written as.
 - The recipe does not change, so neither does its hash.
 - Only `json` does this. Write CSV, NDJSON and Excel contents to a file.
+
+### JSON fields that a delivery leaves out
+
+A nullable field that no record of a JSON or NDJSON source has stops the run with `INVALID_PROJECTION`, because a renamed key would otherwise read as null everywhere. One record in any file of the source is enough, and an explicit `null` anywhere on the path counts. A source without records passes.
+
+When a delivery leaves a field out on purpose, name it on the binding: `rsp.json(path, allow_absent_fields="discount")`, or a list of names. Each must be a different nullable field of the source, or the binding is refused with `INVALID_BINDING`. The list belongs to the delivery, so the recipe and its hash stay the same.
 
 ### CSV text above the header, and other encodings
 

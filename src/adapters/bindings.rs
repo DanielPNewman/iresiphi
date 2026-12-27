@@ -112,6 +112,8 @@ pub(super) fn check_settings(binding: &Binding) -> Result<()> {
     let objects = expands_cloud_prefixes(binding.adapter);
     let known = |key: &&String| {
         known.contains(&key.as_str())
+            || (matches!(binding.adapter, Adapter::Json | Adapter::Ndjson)
+                && key.as_str() == ALLOW_ABSENT)
             || objects
                 && match key.as_str() {
                     PREFIX => binding.settings[PREFIX].is_boolean(),
@@ -156,7 +158,9 @@ pub(crate) fn declared_format(
         let value = match key.as_str() {
             DATE_FORMAT | TIMESTAMP_FORMAT | TIMEZONE | NUMBER_FORMAT => continue,
             ENCODING => TextEncoding::from_binding(binding)?.name().into(),
-            key if key == LEAVE_OUT || binding.adapter == Adapter::Csv => value.clone(),
+            key if key == ALLOW_ABSENT || key == LEAVE_OUT || binding.adapter == Adapter::Csv => {
+                value.clone()
+            }
             _ => continue,
         };
         declared.insert(key.clone(), value);
@@ -250,4 +254,72 @@ pub(super) fn setting_byte(binding: &Binding, key: &str, default: u8) -> Result<
             format!("{key} must be one ASCII byte"),
         )),
     }
+}
+
+const ALLOW_ABSENT: &str = "allow_absent_fields";
+
+pub(super) fn check_absences(recipe: &Recipe, bindings: &Bindings) -> Result<()> {
+    for source in &recipe.sources {
+        let Some(binding) = bindings.get(&source.id) else {
+            continue;
+        };
+        let Some(value) = binding.settings.get(ALLOW_ABSENT) else {
+            continue;
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        let valid = matches!(binding.adapter, Adapter::Json | Adapter::Ndjson)
+            && value.as_array().is_some_and(|names| {
+                names.iter().all(|item| {
+                    item.as_str().is_some_and(|name| {
+                        seen.insert(name)
+                            && source
+                                .projection
+                                .fields
+                                .get(name)
+                                .is_some_and(|field| field.nullable)
+                    })
+                })
+            });
+        if !valid {
+            return Err(super::tag_source(
+                err(
+                    "INVALID_BINDING",
+                    "allow_absent_fields must list distinct nullable fields of a JSON or NDJSON source",
+                ),
+                &source.id,
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn check_supplied(
+    source: &Source,
+    binding: &Binding,
+    supplied: impl Fn(usize) -> bool,
+) -> Result<()> {
+    let allowed = binding
+        .settings
+        .get(ALLOW_ABSENT)
+        .and_then(|v| v.as_array());
+    for (index, (name, field)) in source.projection.fields.iter().enumerate() {
+        if field.nullable
+            && !supplied(index)
+            && !allowed.is_some_and(|names| names.iter().any(|item| item.as_str() == Some(name)))
+        {
+            return Err(super::tag_source(
+                err(
+                    "INVALID_PROJECTION",
+                    format!(
+                        "No record supplied the declared JSON field {}. Source {}, field {name}.",
+                        field.path, source.id
+                    ),
+                )
+                .with_remediation("Check the delivery and the field pointer.")
+                .with_loosening("List this nullable field in allow_absent_fields on the binding."),
+                &source.id,
+            ));
+        }
+    }
+    Ok(())
 }

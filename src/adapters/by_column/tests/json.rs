@@ -163,3 +163,148 @@ fn a_low_limit_on_values_holds_for_all_of_them() {
         }
     }
 }
+
+/// Records of an identity and of `x`, which is read at `path`.
+fn with_x(path: &str) -> Json {
+    let id = json!({"path": "/id", "data_type": {"kind": "string"}});
+    source("s", "", json!({"id": id, "x": field(path, "int64")}))
+}
+
+fn no_record_supplied(path: &str) -> String {
+    format!(
+        "INVALID_PROJECTION: No record supplied the declared JSON field {path}. Source s, field x."
+    )
+}
+
+#[test]
+fn a_field_that_no_record_has_is_refused_however_the_files_are_cut() {
+    let absent = |path: &str| Err(no_record_supplied(path));
+    let x = |all: &[&str]| Ok(all.iter().map(ToString::to_string).collect::<Vec<_>>());
+    type Expected = std::result::Result<Vec<String>, String>;
+    let cases: Vec<(&str, &[&[&str]], Expected)> = vec![
+        ("/x", &[&[]], x(&[])),
+        ("/x", &[&[r#""y":1"#, r#""y":2"#]], absent("/x")),
+        (
+            "/x",
+            &[&[r#""x":null"#, r#""x":null"#]],
+            x(&["null", "null"]),
+        ),
+        // Only the last record has it, and only the last file.
+        (
+            "/x",
+            &[&[r#""y":1"#, r#""y":2"#, r#""x":3"#]],
+            x(&["null", "null", "\"3\""]),
+        ),
+        (
+            "/x",
+            &[&[r#""y":1"#], &[], &[r#""x":3"#]],
+            x(&["null", "\"3\""]),
+        ),
+        ("/x", &[&[r#""y":1"#], &[r#""y":3"#]], absent("/x")),
+        // A null on the way to it counts, but a value without it does not.
+        (
+            "/p/x",
+            &[&[r#""p":null"#, r#""p":{}"#]],
+            x(&["null", "null"]),
+        ),
+        ("/p/x", &[&[r#""y":1"#, r#""p":{}"#]], absent("/p/x")),
+        ("/p/q/x", &[&[r#""p":{"q":null}"#]], x(&["null"])),
+        ("/p/0", &[&[r#""p":[]"#]], absent("/p/0")),
+        ("/p/0", &[&[r#""p":null"#]], x(&["null"])),
+        // What looks like a record inside another one is not a record that has it.
+        (
+            "/x",
+            &[&[
+                r#""y":[{"id":"a","x":1},{"id":"b","x":2}]"#,
+                r#""y":[{"id":"a","x":1},{"id":"b","x":2},{"id":"c","x":3}]"#,
+                r#""y":[{"id":"a","x":1},{"id":"b","x":2}]"#,
+            ]],
+            absent("/x"),
+        ),
+    ];
+    for adapter in [Adapter::Json, Adapter::Ndjson] {
+        for (path, files, expected) in &cases {
+            let mut number = 0;
+            let mut file = |records: &&[&str]| {
+                let records = records.iter().map(|record| {
+                    number += 1;
+                    format!(r#"{{"id":"{number}",{record}}}"#)
+                });
+                let records: Vec<_> = records.collect();
+                match adapter {
+                    Adapter::Json => format!("[{}]", records.join(",")),
+                    _ => records.join("\n"),
+                }
+            };
+            let files: Vec<String> = files.iter().map(&mut file).collect();
+            let bytes: Vec<&[u8]> = files.iter().map(String::as_bytes).collect();
+            let read = |settings| Files::new((adapter, settings), &[with_x(path)], &bytes);
+            let own = |read: &Files, part, threads| {
+                let rows = read.read(part, threads)?;
+                let last = |row: &String| row.rsplit(' ').next().unwrap().to_owned();
+                Ok(rows.iter().map(last).collect::<Vec<_>>())
+            };
+            let strict = read(json!({}));
+            let allowed = read(json!({"allow_absent_fields": ["x"]}));
+            for (part, threads) in [(1 << 20, 1)]
+                .into_iter()
+                .chain((1..60).flat_map(|part| [(part, 2), (part, 5)]))
+            {
+                let shown = format!("{adapter} {path} {files:?} in parts of {part}");
+                assert_eq!(&own(&strict, part, threads), expected, "{shown}");
+                assert!(own(&allowed, part, threads).is_ok(), "{shown}");
+            }
+        }
+    }
+}
+
+#[test]
+fn what_is_wrong_with_a_record_is_said_before_a_field_that_none_has() {
+    for (wrong, code) in [
+        (r#"[{"id":"a"},{"id":null}]"#, "NULL_REQUIRED"),
+        (r#"[{"id":"a"},{"y":1}]"#, "NULL_REQUIRED"),
+        (r#"[{"id":"a"},{"id":{}}]"#, "INVALID_VALUE"),
+        (r#"[{"id":"a"},{"id":"a"}]"#, "DUPLICATE_IDENTITY"),
+        (r#"[{"id":"a"},{"id":"b"}"#, "INVALID_JSON"),
+    ] {
+        let files = files_of(&[with_x("/x")], &[wrong]);
+        let error = files.read(1 << 20, 1).unwrap_err();
+        assert!(error.starts_with(code), "{error}");
+        files.gives(Err(&error));
+    }
+    // It is also said before that of a source that is read later.
+    let later = source(
+        "t",
+        "",
+        json!({"id": {"path": "/n", "data_type": {"kind": "string"}}}),
+    );
+    let files = files_of(&[with_x("/x"), later], &[r#"[{"id":"a"}]"#]);
+    let error = files.read(1 << 20, 1).unwrap_err();
+    assert!(error.starts_with("NULL_REQUIRED in t: "), "{error}");
+    files.gives(Err(&error));
+}
+
+#[test]
+fn only_a_record_supplies_what_is_around_it() {
+    let id = json!({"path": "/id", "data_type": {"kind": "string"}});
+    let mut header = source("s", "/rows", json!({"id": id, "x": field("/x", "int64")}));
+    header["projection"]["fields"]["x"]["header"] = true.into();
+    let without = r#"{"rows":[{"id":"a"},{"id":"b"}]}"#;
+    let empty = r#"{"x":1,"rows":[]}"#;
+    let null = r#"{"rows":[{"id":"c"}],"x":null}"#;
+    files_of(&[header.clone()], &[without, empty]).gives(Err(&no_record_supplied("/x")));
+    files_of(&[header], &[without, null]).gives(Ok(&[
+        r#"file:1 /rows/0 "a" null"#,
+        r#"file:1 /rows/1 "b" null"#,
+        r#"file:2 /rows/0 "c" null"#,
+    ]));
+    let mut inherited = with_x("/x");
+    inherited["projection"]["each"] = json!([{"path": "/rows", "inherit": ["x"]}]);
+    let of = |parents: &[&str]| format!("[{}]", parents.join(","));
+    files_of(&[inherited.clone()], &[&of(&[without, empty])]).gives(Err(&no_record_supplied("/x")));
+    files_of(&[inherited], &[&of(&[without, empty, null])]).gives(Ok(&[
+        r#"/0/rows/0 "a" null"#,
+        r#"/0/rows/1 "b" null"#,
+        r#"/2/rows/0 "c" null"#,
+    ]));
+}

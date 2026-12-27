@@ -797,7 +797,11 @@ impl<'a, 'r> Reading<'a, 'r> {
         let (object, first, starts) = match walker.walk(&large, self.sizes) {
             Ok(Onward::Split(object, first, starts)) => (object, first, starts),
             Ok(Onward::Done) => {
-                let parts = std::mem::take(&mut walker.parts);
+                let mut parts = std::mem::take(&mut walker.parts);
+                if parts.is_empty() {
+                    // No array has a record, and a table still needs all of its columns.
+                    parts.push(walker.reader.parts());
+                }
                 let reached = std::mem::take(&mut walker.reached);
                 let failure = walker.reader.verdict(&large.text[..large.len], reached);
                 return self.document_done(crew, &large, parts, failure);
