@@ -71,6 +71,18 @@ class Qualify(unittest.TestCase):
         self.assertIn("- Node 22.16.0: 4 tests passed", done.stdout)
         self.assertIn("- Node 24.11.1: 4 tests passed", done.stdout)
 
+    def test_a_missing_dataframe_library_is_recorded_as_a_skip(self):
+        columnar = "(python_files.Files.test_columnar_sources_produce_the_csv_result) ... "
+        frame = "python_files.Files.test_a_polars_frame_produces_the_csv_result"
+        for abi in ABIS:
+            log = self.out / f"{abi}-clean-install.txt"
+            log.write_text(log.read_text().replace(
+                f"{columnar}skipped 'needs PyArrow'", f"{columnar}ok\ntest_z ({frame}) ... skipped 'needs Polars'"))
+        done = qualify(self.out)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("| Parquet, Arrow IPC, arrow_table | experimental | passed (1) | passed (1) |", done.stdout)
+        self.assertIn(f"| `{frame}` | {', '.join(ABIS)} | needs Polars |", done.stdout)
+
     def test_a_failed_job_is_not_recorded(self):
         summary = self.out / "summary.txt"
         summary.write_text(summary.read_text().replace("node pass", "node fail"))

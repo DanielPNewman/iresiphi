@@ -74,4 +74,6 @@ GRANT SELECT ON public.items TO iresiphi_reader;
 ```
 
 Use `psql` for the fixture commands and configure local authentication for
-the fixture role. Install PyArrow to also exercise Parquet and Arrow parity.
+the fixture role. Install PyArrow to also exercise Parquet and Arrow parity, and
+pandas or Polars beside it to exercise their frames. The
+frame test of a missing library is reported as skipped.
