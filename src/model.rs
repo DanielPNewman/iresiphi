@@ -1152,15 +1152,6 @@ impl Default for Limits {
         }
     }
 }
-/// Output table format for bundle deliveries.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum OutputFormat {
-    #[default]
-    Csv,
-    Parquet,
-    Arrow,
-}
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
@@ -1179,9 +1170,6 @@ pub struct Policy {
     /// `<scheme>://host[:port][/database]`. Empty means deny-all for TCP databases.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_database_targets: Vec<String>,
-    /// Output bundle table format (`csv`, `parquet`, `arrow`). Defaults to `csv`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_format: Option<OutputFormat>,
     #[serde(default)]
     pub limits: Limits,
     #[serde(default)]
