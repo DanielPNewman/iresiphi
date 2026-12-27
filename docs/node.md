@@ -181,3 +181,7 @@ zero-copy transport is claimed. Bound validate/explain calls are synchronous.
 On JSON and NDJSON bindings, use `allowAbsentFields: ["discount"]` to allow a
 nullable field to be missing from every record of a delivery. An explicit null
 on the path counts as supplied. Empty sources pass.
+
+Summary values follow declaration order after the grouping keys. The schema
+lists columns in the same order as the stored bundle. JavaScript enumerates
+integer-index keys first. Iterate the schema when names look like integers.

@@ -75,14 +75,14 @@ class Signed(rsp.Record, identity="id"):
     count = rsp.integer()
 
 
-SIGNS = "31fe0abd41c927ee011d7ba7e215ef2e2934ec93f0eecc3cc575c5cfa19dc2b3"
+SIGNS = "00eb64cc14819fbd10039d0df6c0f7fe8e1ff731183b9aa733f757e1f0bdd14e"
 
 # What test_division builds, in both languages.
-QUOTIENTS = "4b16fb4622b98021a16b7033a332d7747dbf1d5192d43f6a64d1df4413a21d74"
+QUOTIENTS = "475eefce7fd9c825acb2d3914867dcaedb76752ed169300f53c5915a3e213fbe"
 TEXTS = "f9cb268fc45e782af780667703a6be409693fb63a2ffc3365a1506be5bca07cb"
 KEYS = "34c73e870e08a79c73ff458245a4fdf2c52cf2ae67a63a0c5dddbaafd812e97d"
-MEANS = "19bc60bcdcf3f034e1ec54be5928ed125527d77b46c5e06eb6c61820a477cdc6"
-DATES = "9538ba665a2dd6fb55da9d36519430655a1cd9d534941521677b95a3ca5d9879"
+MEANS = "49ee19208bba35818dfd429f52d8c14f57f78fb458e0df61c438fdaca448c084"
+DATES = "07a1f8d7756a916349ecd2aba74be5833cfc6846bc25b4c288532c651b78e3ab"
 
 lines = rsp.source("lines", Line)
 prices = rsp.source("prices", Price)

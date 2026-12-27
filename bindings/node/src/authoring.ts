@@ -1269,12 +1269,15 @@ function summary(id: string, keys: AnyExpr[], columns: Map<string, AnyExpr>, fil
   const isTotal = (value: AnyExpr) => value.declared.op === 'total' && sameScope(value.scope, group);
   for (const [name, value] of columns) if (isTotal(value)) measure(value.declared, name);
   const computed = [...columns].filter(([, value]) => !isTotal(value)).map(([name, value]) => ({name, expr: groupValue(value, name)}));
+  const ordered = [...columns.keys()];
+  const visible = aggregates.filter(a => !a.hidden).map(a => a.name).concat(computed.map(c => c.name));
+  const column_order = ordered.some((name, index) => visible[index] !== name) ? ordered : undefined;
   const kept = filter && groupValue(filter, 'filter');
   if (!aggregates.length) throw new TypeError(`${id} totals nothing; give it a column such as count(${lines.id})`);
   return {id, anchor: lines.anchor, uses: lines.uses, summarises: lines,
     columns: new Map([...names.map((name, at) => [name, keys[at]!] as const), ...columns]),
     declared: {
-      ...stated({id, anchor: fromSource ? lines.declared.anchor : lines.id, filter: kept, group_by: names, aggregates, computed,
+      ...stated({id, anchor: fromSource ? lines.declared.anchor : lines.id, filter: kept, group_by: names, aggregates, computed, column_order,
         eligibility: fromSource && lines.declared.eligibility}),
       // Every line column is kept, so that a row resolves here exactly when it does in the earlier output.
       columns: fromSource ? lines.declared.columns : keys.map(key => ({name: key.declared.field, expr: key.declared})),

@@ -183,6 +183,53 @@ class Files(unittest.TestCase):
                         self.refused("INVALID_VALUE", rsp.run, r, files, policy, destination=destination)
                         self.assertFalse(destination.exists())
 
+    def test_summary_order_survives_each_bundle_format(self):
+        lines = rsp.output("lines", one_row_per=items, columns={"z": items.id, "a": items.amount})
+        total = lines.a.sum()
+        summary = rsp.output("summary", one_row_per=lines.z, columns={
+            "double": total + total, "number": rsp.count(lines), "tot": total})
+        r = rsp.recipe("ordered", [lines, summary])
+        expected = ["z", "double", "number", "tot", "_status", "_reason"]
+        with rsp.run(r, self.files) as result:
+            rows = list(result.rows("summary"))
+            self.assertEqual(list(rows[0]), expected)
+            self.assertEqual(rows[0]["double"], Decimal("3.00"))
+        for fmt in ("csv", "arrow", "parquet"):
+            folder = self.root / fmt
+            with rsp.run(r, self.files, destination=folder, bundle_format=fmt):
+                pass
+            got = rsp.read_bundle(folder)["summary"]
+            self.assertEqual(list(got[0]), expected)
+            self.assertEqual(got, rows)
+        written = json.loads(r.to_json())
+        self.assertEqual(written["outputs"][-1]["column_order"], ["double", "number", "tot"])
+        written["outputs"][-1]["aggregates"][0]["hidden"] = True
+        hidden = written["outputs"][-1]["aggregates"][0]["name"]
+        self.assertIn(hidden, written["outputs"][-1]["column_order"])
+        self.refused("INVALID_OUTPUT", rsp.Recipe.from_json, json.dumps(written))
+        for order in (["number"], ["double", "number", "number"], ["double", "number", "other"]):
+            doc = json.loads(r.to_json())
+            doc["outputs"][-1]["column_order"] = order
+            self.refused("INVALID_OUTPUT", rsp.Recipe.from_json, json.dumps(doc))
+
+    def test_a_recipe_without_a_column_order_keeps_its_own(self):
+        lines = rsp.output("lines", one_row_per=items, columns={"z": items.id, "a": items.amount})
+        total = lines.a.sum()
+        summary = rsp.output("summary", one_row_per=[lines.z, lines.a], columns={
+            "tot": total, "number": rsp.count(lines), "double": total + total})
+        r = rsp.recipe("ordered", [lines, summary])
+        document = json.loads(r.to_json())
+        self.assertNotIn("column_order", document["outputs"][-1])
+        with rsp.Recipe.from_json(json.dumps(document)) as opened:
+            self.assertEqual(opened.hash, r.hash)
+        folder = self.root / "kept"
+        with rsp.run(r, self.files, destination=folder):
+            pass
+        stored = json.loads((folder / "schema.json").read_text())
+        columns = [column["name"] for column in stored["tables"]["summary"]["columns"]]
+        self.assertEqual(columns, ["z", "a", "tot", "number", "double", "_status", "_reason"])
+        self.assertEqual(list(rsp.read_bundle(folder)["summary"][0]), columns)
+
     def test_each_file_type(self):
         self.assertEqual(self.amounts(rsp.csv(self.items)), [Decimal("1.50"), None])
         self.assertEqual(self.amounts(rsp.csv(self.write("a.txt", "id;amount\n'1';1.50\n2;-\n"),
