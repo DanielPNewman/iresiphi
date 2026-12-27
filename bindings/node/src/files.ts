@@ -147,7 +147,7 @@ export const arrow = (path: Files, formats: Formats = {}): Binding => file(path,
  * `windows-1252` or `utf-16`. An empty cell is a missing value, except
  * in a text field, where it is empty text. `nullTokens` are the cells that mean a missing
  * value in any field, instead of `\N`. Include `''` when blank text is missing too. Any other
- * cell that starts with two backslashes loses one, so `\\server` reads as `\server`.
+ * data cell that starts with two backslashes loses one, so `\\server` reads as `\server`.
  */
 export const csv = (path: Files, {headerRow, encoding, delimiter, quote, nullTokens, leaveOut, ...formats}: {
   headerRow?: number; encoding?: string; delimiter?: string; quote?: string; nullTokens?: string[]; leaveOut?: LeaveOut;

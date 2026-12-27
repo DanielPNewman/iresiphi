@@ -381,7 +381,7 @@ that the recipe does not have is an error:
 
 | Write | Reads |
 | --- | --- |
-| `rsp.csv(path)` | A CSV file in UTF-8, with the column names on line 1. An empty cell is null, except in a text field, where it is empty text. `\N` is null in any field. `null_tokens` names other texts instead, and `""` among them makes blank text null too. Any other cell that starts with two backslashes loses one, as the tables of a bundle need, so `\\server` reads as `\server`. |
+| `rsp.csv(path)` | A CSV file in UTF-8, with the column names on line 1. An empty cell is null, except in a text field, where it is empty text. `\N` is null in any field. `null_tokens` names other texts instead, and `""` among them makes blank text null too. Any other data cell that starts with two backslashes loses one, as the tables of a bundle need, so `\\server` reads as `\server`. |
 | `rsp.json(path)` | A JSON file. The source's `array` says where its rows are. It also takes [JSON held in memory](#json-from-an-api). |
 | `rsp.ndjson(path)` | An NDJSON file: one JSON value on each line, and each line is a row. The source needs no `array`. |
 | `rsp.xlsx(path, sheet="Review")` | One sheet, by its name or its position: `sheet=1` is the first. The column names are in row 1 unless you pass `header_row`, and what is above them is not read. |
@@ -472,7 +472,7 @@ allows only certain directories whatever files a caller names.
 
 Bind next month's files to the same saved recipe and its hash stays the same. When a
 file no longer has a column or a required JSON field that the recipe reads, `recipe.validate(files, data_checks="full")`
-and the run both stop before any output is written, if there are records to read. A nullable JSON field is looked for in
+and the run both stop before any output is written. A nullable JSON field is looked for in
 all files together, [as below](#nullable-json-fields). The diagnostic names the source and
 the column or JSON pointer it expected, and lists the outputs that read it:
 

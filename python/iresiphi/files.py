@@ -155,7 +155,7 @@ def csv(path: Files, *, header_row: int | None = None, encoding: str | None = No
     ``null_tokens`` are the cells that mean a missing value in any field, instead of
     ``\N``. Include ``""`` when blank text is missing too.
 
-    Any other cell that starts with two backslashes loses one, as the tables of a bundle need, so
+    Any other data cell that starts with two backslashes loses one, as the tables of a bundle need, so
     ``\\server`` reads as ``\server``."""
     return _file(path, "csv", header_row=header_row, encoding=encoding, delimiter=delimiter, quote=quote,
                  leave_out=_leave_out(leave_out),

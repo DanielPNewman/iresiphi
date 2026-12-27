@@ -89,10 +89,12 @@ The PyPI wheels have no Snowflake connector. It requires the `snowflake` source 
   lookup search runs in memory within `limits.engine_bytes` (no disk spill).
 - The Parquet decoder's own buffers aren't counted against the memory limits, and a
   stack of outputs holds its rows in memory.
-- A CSV cell that starts with two backslashes loses one, unless it is a null token, such as in a path to a shared folder.
+- A CSV data cell that starts with two backslashes loses one, such as in a path to a
+  shared folder, unless the whole cell is a null token.
   Bundle tables need this to tell the text `\N` from null.
 - A nullable JSON field that only some records or files give another name reads as null
-  there. A run refuses it only when no record has it.
+  there. A run refuses it only when there are records, none of them has it, and the
+  binding does not name it in `allow_absent_fields`.
 - Remote stores and PostgreSQL are experimental. Snowflake requires a source build.
 - The limits are admission limits; they don't cap process memory.
 - Workload timings in the qualification records are single runs on one machine, not
