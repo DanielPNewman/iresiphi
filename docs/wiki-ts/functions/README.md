@@ -124,7 +124,7 @@ rsp.csv(
 - **`options.encoding`** *(optional, default `'utf-8'`)*: Character encoding (e.g. `'windows-1252'`, `'utf-16'`, `'latin-1'`).
 - **`options.delimiter`** *(optional, default `','`)*: Single ASCII byte field delimiter (e.g. `'\t'`, `';'`).
 - **`options.quote`** *(optional, default `'"'`)*: Single ASCII byte quote character (must differ from `delimiter` and cannot be a newline or backslash).
-- **`options.nullTokens`** *(optional, default `['\\N']`)*: Cell texts read as `null`. Empty cells are `null` for non-text fields and `''` for `text()` fields unless `''` is listed in `nullTokens`. A cell that starts with two backslashes loses one, so `\\server` reads as `\server`.
+- **`options.nullTokens`** *(optional, default `['\\N']`)*: Cell texts read as `null`. Empty cells are `null` for non-text fields and `''` for `text()` fields unless `''` is listed in `nullTokens`. Any other cell that starts with two backslashes loses one, so `\\server` reads as `\server`.
 - **`options.leaveOut`** *(optional)*: Non-record row filter ([`LeaveOut`](#leaveout)).
 - **`options.dateFormat`, `timestampFormat`, `timezone`, `numberFormat`** *(optional)*: Value parsing formats ([`Formats`](#formats)).
 

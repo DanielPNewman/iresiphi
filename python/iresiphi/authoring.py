@@ -1255,7 +1255,7 @@ def output(id: str, *, one_row_per: Record | Expr | Sequence[Expr], columns: Map
     ``.details()``, or the distinct values of columns of an earlier output. With columns,
     the output is a summary: those columns come first, and each of ``columns`` is a total or
     is calculated from totals, such as ``lines.billed.sum() - lines.expected.sum()``. With
-    ``[]``, the summary has one row for everything.
+    ``[]``, the summary has one row for everything, and none when there are no rows to summarise.
 
     ``eligible`` picks the source rows that take part, before any lookup. ``filter`` picks
     the finished rows to keep, and changes no total and no share.
