@@ -471,19 +471,26 @@ allows only certain directories whatever files a caller names.
 ### When a delivery changes shape
 
 Bind next month's files to the same saved recipe and its hash stays the same. When a
-file no longer has a column or JSON field that the recipe reads, `recipe.validate(files)`
+file no longer has a column or JSON field that the recipe reads, `recipe.validate(files, data_checks="full")`
 and the run both stop before any output is written. The diagnostic names the source and
 the column or JSON pointer it expected, and lists the outputs that read it:
 
 - A CSV or XLSX column that is not in the header says how many columns no field reads.
   Where the policy sets `diagnostic_values`, their names are listed too, at most ten.
   They are left out otherwise, because a header read from the wrong line holds data.
-- A JSON field beside the records that is not there fails with `INVALID_PROJECTION`, in
+- A required JSON field beside the records that is not there fails with `INVALID_PROJECTION`, in
   validation and in the run.
-- A JSON field of a record that is not there says `the record has nothing at /path`. One
+- A required JSON field of a record that is not there says `the record has nothing at /path`. One
   that is there and `null` says `the value at /path is null`. Validation reads only
   headers, so it finds these with `data_checks="full"` or in the run. When the whole
   file is one record, validation reads it and says the same as the run.
+
+For a nonempty JSON or NDJSON source, at least one record must supply each
+nullable field across all files. An explicit null anywhere along its path
+counts. A missing key does not. A parent with no child records supplies
+nothing. If this delivery intentionally omits a field, name it on the binding,
+for example `rsp.json(path, allow_absent_fields="discount")`. This leaves the
+recipe hash unchanged. Use full validation to check fields inside arrays.
 
 When the file now names the value differently, change the field's `path` in the recipe,
 such as `rate = rsp.decimal(path="price")`, and save it. The repaired recipe has a new

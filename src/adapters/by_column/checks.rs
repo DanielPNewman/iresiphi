@@ -25,12 +25,13 @@ struct Measured {
 }
 
 impl<'a, 'r> Reading<'a, 'r> {
-    /// Check the records of source `at`, and add it to `done`.
+    /// Check the records of source `at`, and add it to `done`. `absent` says which field none
+    /// of them had, which only matters once nothing else is wrong.
     pub(super) fn check(
         &'a self,
         crew: &Crew<'a>,
         at: usize,
-        table: Arc<Table>,
+        (table, absent): (Arc<Table>, Option<Error>),
         files: Arc<Vec<ReadOf>>,
         done: &'a Outcomes,
     ) {
@@ -38,7 +39,7 @@ impl<'a, 'r> Reading<'a, 'r> {
         let held = table.held_bytes();
         let (all, read) = (Arc::clone(&table), files);
         let finish = move |checked: Result<()>| {
-            let load = checked.and_then(|()| self.load(at, all, &read));
+            let load = checked.and_then(|()| self.load(at, (all, absent), &read));
             let outcome = Outcome {
                 files: self.uses(at, &read),
                 held,

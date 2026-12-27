@@ -21,6 +21,9 @@ pub(crate) struct Filling {
     /// The text of the first missing value, if it has one.
     missing: Option<Option<Box<str>>>,
     odd: Vec<(u32, Odd)>,
+    /// Whether a JSON record had the field, also as null. A missing value alone does not say
+    /// so. It stays with the values, because those of a piece that is read again do not count.
+    pub(crate) supplied: bool,
 }
 
 #[derive(Debug)]
@@ -99,6 +102,7 @@ impl Filling {
             form: None,
             missing: None,
             odd: Vec::new(),
+            supplied: false,
         }
     }
 
@@ -129,6 +133,7 @@ impl Filling {
             form: None,
             missing: None,
             odd: Vec::new(),
+            supplied: false,
         };
         let missing = filling.nulls.iter().filter(|null| **null).count();
         filling.form = (missing < filling.len()).then_some(form);

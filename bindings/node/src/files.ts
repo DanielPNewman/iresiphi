@@ -129,11 +129,11 @@ function input(each: unknown, listed: boolean): string | InMemory {
  *
  * `numberFormat` is for numbers held as text. A JSON number is always read as it is.
  */
-export const json = (path: JsonInput | readonly JsonInput[], formats: Formats = {}): Binding =>
-  binding(Array.isArray(path) ? path.map(each => input(each, true)) : input(path, false), 'json', written(formats));
+export const json = (path: JsonInput | readonly JsonInput[], formats: Formats & {allowAbsentFields?: string[]} = {}): Binding =>
+  binding(Array.isArray(path) ? path.map(each => input(each, true)) : input(path, false), 'json', {...written(formats), allow_absent_fields: formats.allowAbsentFields});
 
 /** An NDJSON file: one JSON value on each line, and each line is a row. Formats apply as in `json`. */
-export const ndjson = (path: Files, formats: Formats = {}): Binding => file(path, 'ndjson', written(formats));
+export const ndjson = (path: Files, formats: Formats & {allowAbsentFields?: string[]} = {}): Binding => file(path, 'ndjson', {...written(formats), allow_absent_fields: formats.allowAbsentFields});
 
 /** A local Parquet file. Experimental: the whole file is held in memory, twice while it is decoded, and the decoder's own buffers count toward no limit. See docs/support.md. */
 export const parquet = (path: Files, formats: Formats = {}): Binding => file(path, 'parquet', written(formats));

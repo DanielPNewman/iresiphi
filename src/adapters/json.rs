@@ -128,6 +128,7 @@ pub(super) fn json_pointer_tokens(pointer: &str) -> Result<Vec<String>> {
 pub(super) fn raw_json_lookup<'a>(
     root: &'a serde_json::value::RawValue,
     pointer: &str,
+    null_supplies_children: bool,
 ) -> Result<Option<&'a serde_json::value::RawValue>> {
     let mut current = root;
     for token in json_pointer_tokens(pointer)? {
@@ -160,7 +161,7 @@ pub(super) fn raw_json_lookup<'a>(
                     None => return Ok(None),
                 }
             }
-            Some(b'n') => return Ok(None),
+            Some(b'n') => return Ok(null_supplies_children.then_some(current)),
             _ => {
                 return Err(err(
                     "INVALID_VALUE",
