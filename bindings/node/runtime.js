@@ -46,9 +46,9 @@ class IresiphiError extends Error {
   }
 }
 IresiphiError.prototype.name = 'IresiphiError';
-function failure(code, message) {
+function failure(code, message, remediation = 'Supply an open handle and valid arguments.') {
   return new IresiphiError({code, phase: 'node', message, severity: 'error', subject: null,
-    context: null, affected_outputs: [], affected_count: null, count_status: 'unknown', samples: [], samples_truncated: false, values: null, check: 'node', remediation: 'Supply an open handle and valid arguments.', loosens: null});
+    context: null, affected_outputs: [], affected_count: null, count_status: 'unknown', samples: [], samples_truncated: false, values: null, check: 'node', remediation, loosens: null});
 }
 function document(value) {
   if (typeof value === 'string') return value;
