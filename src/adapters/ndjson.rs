@@ -6,21 +6,30 @@ use super::{
     json::{mark_length, string_stop},
 };
 use crate::model::*;
+use bytes::Bytes;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-/// The JSON document a file of `binding` holds: its bytes without a byte order mark, or for
-/// NDJSON an array of its lines.
+/// The bytes of a file, which others may hold too.
+struct Shared(Arc<Vec<u8>>);
+
+impl AsRef<[u8]> for Shared {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// The JSON document a file of `binding` holds: its bytes without a byte order mark, which
+/// are not copied, or for NDJSON an array of its lines.
 pub(super) fn json_document(
     binding: &Binding,
     bytes: Arc<Vec<u8>>,
     cancel: &AtomicBool,
-) -> Result<Arc<Vec<u8>>> {
+) -> Result<Bytes> {
     let mark = mark_length(&bytes);
     match binding.adapter {
-        Adapter::Ndjson => array_of_lines(&bytes[mark..], cancel).map(Arc::new),
-        _ if mark > 0 => Ok(Arc::new(bytes[mark..].to_vec())),
-        _ => Ok(bytes),
+        Adapter::Ndjson => array_of_lines(&bytes[mark..], cancel).map(Bytes::from),
+        _ => Ok(Bytes::from_owner(Shared(bytes)).slice(mark..)),
     }
 }
 
@@ -129,6 +138,19 @@ mod tests {
     fn array(file: &str) -> Result<String> {
         let array = array_of_lines(file.as_bytes(), &AtomicBool::new(false))?;
         Ok(String::from_utf8(array).unwrap())
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_left_out_without_a_copy_of_the_file() {
+        let binding: Binding =
+            serde_json::from_value(serde_json::json!({"adapter": "json", "path": "a.json"}))
+                .unwrap();
+        for (file, mark) in [("\u{feff}[]", 3), ("[]", 0)] {
+            let bytes = Arc::new(file.as_bytes().to_vec());
+            let document = json_document(&binding, bytes.clone(), &AtomicBool::new(false)).unwrap();
+            assert_eq!(&document[..], b"[]");
+            assert_eq!(document.as_ptr(), bytes[mark..].as_ptr());
+        }
     }
 
     #[test]
