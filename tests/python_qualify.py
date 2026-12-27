@@ -12,6 +12,7 @@ import python_support as support
 
 SCRIPT = support.REPO / "scripts" / "ci" / "qualify.py"
 ABIS = ("cp312-cp312", "cp313-cp313")
+PANDAS, POLARS = (f"python_files.Files.test_a_{name}_frame_produces_the_csv_result" for name in ("pandas", "polars"))
 TESTS = ["python_files.Files.test_each_file_type", "python_files.Files.test_an_xlsx_sheet",
          "python_sqlite.Sqlite.test_a_table", "python_quickstart.Quickstart.test_the_guide_shows_exactly_what_it_prints",
          "python_quickstart.Quickstart.test_it_prints_the_same_without_git_or_with_unusual_git_settings"]
@@ -46,8 +47,10 @@ def evidence(root: Path) -> Path:
         lines = [f"{case.rsplit('.', 1)[1]} ({case}) ... ok" for case in TESTS]
         lines += ["Installed notices match the release inventory",
                   "test_x (python_files.Files.test_columnar_sources_produce_the_csv_result) ... skipped 'needs PyArrow'",
+                  f"test_p ({PANDAS}) ... skipped 'needs pandas'",
+                  f"test_z ({POLARS}) ... skipped 'needs Polars'",
                   "test_y (python_files.Files.test_postgres_rows_match_the_same_csv_recipe) ... skipped 'needs a server'",
-                  "('glibc', '2.28')", f"Ran {len(TESTS) + 2} tests in 1s", "OK (skipped=2)"]
+                  "('glibc', '2.28')", f"Ran {len(TESTS) + 4} tests in 1s", "OK (skipped=4)"]
         (out / f"{abi}-clean-install.txt").write_text("\n".join(lines) + "\n")
     (out / "SHA256SUMS").write_text("\n".join(sums) + "\n")
     (out / "rust.log").write_text("test result: ok. 5 passed; 0 failed\ntest bench_a ... ignored\n")
@@ -83,17 +86,25 @@ class Qualify(unittest.TestCase):
         self.assertIn("- Node 22.16.0: 4 tests passed", done.stdout)
         self.assertIn("- Node 24.11.1: 4 tests passed", done.stdout)
 
-    def test_a_missing_dataframe_library_is_recorded_as_a_skip(self):
-        columnar = "(python_files.Files.test_columnar_sources_produce_the_csv_result) ... "
-        frame = "python_files.Files.test_a_polars_frame_produces_the_csv_result"
+    def test_each_dataframe_library_is_recorded_by_itself(self):
         for abi in ABIS:
             log = self.out / f"{abi}-clean-install.txt"
-            log.write_text(log.read_text().replace(
-                f"{columnar}skipped 'needs PyArrow'", f"{columnar}ok\ntest_z ({frame}) ... skipped 'needs Polars'"))
+            log.write_text(log.read_text().replace("skipped 'needs PyArrow'", "ok").replace("skipped 'needs pandas'", "ok"))
         done = qualify(self.out)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("| Parquet, Arrow IPC, arrow_table | experimental | passed (1) | passed (1) |", done.stdout)
-        self.assertIn(f"| `{frame}` | {', '.join(ABIS)} | needs Polars |", done.stdout)
+        self.assertIn("| arrow_table from pandas | experimental | passed (1) | passed (1) |", done.stdout)
+        self.assertIn("| arrow_table from Polars | experimental | skipped | skipped |", done.stdout)
+        self.assertIn(f"| `{POLARS}` | {', '.join(ABIS)} | needs Polars |", done.stdout)
+        self.assertNotIn(f"`{PANDAS}`", done.stdout)
+
+    def test_a_frame_test_that_is_gone_or_skipped_without_a_reason_is_not_recorded(self):
+        log = self.out / "cp313-cp313-clean-install.txt"
+        text = log.read_text()
+        log.write_text(text.replace(f"({PANDAS}) ... skipped 'needs pandas'", f"({PANDAS}) ... skipped ''"))
+        self.refused(f"unexplained or unsupported skip: {PANDAS}")
+        log.write_text(text.replace(PANDAS, "python_files.Files.test_something_else").replace("skipped 'needs pandas'", "ok"))
+        self.refused("no installed-wheel test checks arrow_table from pandas")
 
     def test_a_failed_job_is_not_recorded(self):
         summary = self.out / "summary.txt"

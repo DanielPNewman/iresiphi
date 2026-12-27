@@ -25,6 +25,8 @@ ADAPTERS = (
     ("SQLite", "supported", ("python_sqlite.",)),
     ("Parquet, Arrow IPC, arrow_table", "experimental",
      ("python_files.Files.test_columnar_sources_produce_the_csv_result",)),
+    ("arrow_table from pandas", "experimental", ("python_files.Files.test_a_pandas_frame_produces_the_csv_result",)),
+    ("arrow_table from Polars", "experimental", ("python_files.Files.test_a_polars_frame_produces_the_csv_result",)),
     ("PostgreSQL", "experimental", ("python_files.Files.test_postgres_rows_match_the_same_csv_recipe",)),
 )
 
