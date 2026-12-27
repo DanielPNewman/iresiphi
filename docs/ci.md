@@ -84,3 +84,7 @@ yank status against crates.io, refreshes RustSec once for both lockfiles and sav
 both reports in `advisories/`. Review the reasons and dates in
 `scripts/ci/advisories.toml`. Expiry warns locally and blocks release qualification.
 The other jobs can run separately without the audit.
+
+Qualification requires all four jobs for the commit named by the evidence
+directory, current advisory exceptions, both quickstart tests and installed
+notices on each wheel. Only experimental source tests may be skipped with a reason.

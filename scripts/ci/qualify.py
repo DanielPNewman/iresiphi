@@ -8,6 +8,7 @@ the commit, the build image digest, each artifact's SHA-256, the auditwheel verd
 each job's outcome, every skipped or ignored test with its reason, and the workload
 results. It fails if a job did not pass or an expected file is missing, so a record is
 only written for a complete run. It reads only the evidence directory."""
+import advisories
 import hashlib
 import json
 import re
@@ -37,12 +38,14 @@ def need(path):
 def summary(evidence):
     lines = need(evidence / "summary.txt").read_text().splitlines()
     commit = next(line.split()[1] for line in lines if line.startswith("commit "))
+    if evidence.resolve().name != commit or not re.fullmatch("[0-9a-f]{40}", commit):
+        sys.exit("evidence directory and recorded commit differ")
     jobs = {}
     for line in lines:
         parts = line.split()
         if len(parts) == 3 and parts[1] in ("pass", "fail"):
             jobs[parts[0]] = (parts[1], parts[2])
-    for job in ("rust", "wheels", "node"):
+    for job in ("rust", "wheels", "node", "audit"):
         if jobs.get(job, ("missing",))[0] != "pass":
             sys.exit(f"job {job} did not pass: {jobs.get(job)}")
     uname = next((line.split() for line in lines if line.startswith("Linux ")), [])
@@ -63,6 +66,10 @@ def artifacts(evidence):
         if recorded.get(path.name) != digest:
             sys.exit(f"{path.name}: SHA-256 {digest} does not match SHA256SUMS")
         rows.append((path.name, digest, path.stat().st_size))
+    expected = {f"iresiphi-0.1.0-{abi}-manylinux_2_28_x86_64.whl" for abi in ABIS}
+    expected.add("iresiphi-0.1.0.tar.gz")
+    if recorded.keys() != expected or {name for name, _, _ in rows} != expected:
+        sys.exit("missing or unexpected artifact")
     return rows
 
 
@@ -141,9 +148,22 @@ def workload(evidence, name):
     return run
 
 
+def require_quickstart(outcomes, abi):
+    names = ("test_the_guide_shows_exactly_what_it_prints",
+             "test_it_prints_the_same_without_git_or_with_unusual_git_settings")
+    cases = {case: result for case, result in outcomes.items() if case.startswith("python_quickstart.")}
+    if any(cases.get("python_quickstart.Quickstart." + name) != "ok" for name in names) or any(
+            result != "ok" for result in cases.values()):
+        sys.exit(f"{abi}: missing, skipped or failed quickstart")
+    return f"passed ({len(cases)})"
+
+
 def main(evidence):
     evidence = Path(evidence)
     commit, jobs, host = summary(evidence)
+    accepted = advisories.exceptions(release=True)
+    for name in ("core", "node"):
+        advisories.check(json.loads(need(evidence / "advisories" / f"{name}.json").read_text()), accepted)
     image = json.loads(need(evidence / "build-image.json").read_text())
     digests = image[0]["RepoDigests"] if isinstance(image, list) else image["RepoDigests"]
     out = [f"# Qualification of {commit}", ""]
@@ -161,10 +181,13 @@ def main(evidence):
     for abi in ABIS:
         tag = audit(evidence, abi)
         ran, verdict, skipped, libc, outcomes = python_tests(evidence, abi)
-        quickstart = [o for case, o in outcomes.items() if case.startswith("python_quickstart.")]
-        if any(o in ("FAIL", "ERROR") for o in quickstart):
-            sys.exit(f"{abi}: the quickstart failed")
-        shown = f"passed ({len(quickstart)})" if quickstart and all(o == "ok" for o in quickstart) else "not run"
+        shown = require_quickstart(outcomes, abi)
+        if "Installed notices match the release inventory" not in (evidence / f"{abi}-clean-install.txt").read_text():
+            sys.exit(f"{abi}: missing installed notices check")
+        for case, reason in skipped:
+            if not reason or not any(case.startswith(prefixes) for _, status, prefixes in ADAPTERS
+                                     if status == "experimental"):
+                sys.exit(f"{abi}: unexplained or unsupported skip: {case}")
         out.append(f"| {abi} | {tag} | {libc} | {ran} | {verdict} | {shown} |")
         for case, reason in skipped:
             skipped_all.setdefault((case, reason), []).append(abi)

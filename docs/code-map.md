@@ -338,3 +338,6 @@ Its failure cases are in `scripts/ci/test_advisories.py`.
 `scripts/third_party_notices.py` collects the texts from the release dependency
 graph and the Rust toolchain. `third_party/sources.json` pins the native and
 supplemental sources. Run the generator again after a dependency update.
+
+`scripts/ci/qualify.py` checks local evidence. `scripts/release/check_index.py`
+compares uploaded files with it. `scripts/ci/test_release.py` tests both.

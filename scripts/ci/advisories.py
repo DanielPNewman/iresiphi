@@ -39,7 +39,7 @@ def check(report, accepted):
         sys.exit(f"unexpected or stale advisory entries: {actual ^ accepted}")
     for category, entries in report["warnings"].items():
         for entry in entries:
-            print(category, entry["package"]["name"], entry["package"]["version"])
+            print(category, entry["package"]["name"], entry["package"]["version"], file=sys.stderr)
         if category == "yanked" and entries:
             sys.exit("yanked crate")
 

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import tomllib
 from pathlib import Path
 
 import python_support as support
@@ -12,7 +13,8 @@ import python_support as support
 SCRIPT = support.REPO / "scripts" / "ci" / "qualify.py"
 ABIS = ("cp312-cp312", "cp313-cp313")
 TESTS = ["python_files.Files.test_each_file_type", "python_files.Files.test_an_xlsx_sheet",
-         "python_sqlite.Sqlite.test_a_table", "python_quickstart.Quickstart.test_it_runs"]
+         "python_sqlite.Sqlite.test_a_table", "python_quickstart.Quickstart.test_the_guide_shows_exactly_what_it_prints",
+         "python_quickstart.Quickstart.test_it_prints_the_same_without_git_or_with_unusual_git_settings"]
 
 
 def evidence(root: Path) -> Path:
@@ -21,11 +23,20 @@ def evidence(root: Path) -> Path:
     out = root / sha
     (out / "dist").mkdir(parents=True)
     (out / "audit").mkdir()
-    (out / "summary.txt").write_text(f"commit {sha}\njobs rust wheels node\n"
+    (out / "summary.txt").write_text(f"commit {sha}\njobs rust wheels node audit\n"
                                      "Linux somehost 7.0.0 #1 SMP x86_64 GNU/Linux\n"
-                                     "rust pass 1s\nwheels pass 2s\nnode pass 3s\n")
+                                     "rust pass 1s\nwheels pass 2s\nnode pass 3s\naudit pass 4s\n")
     (out / "build-image.json").write_text(json.dumps([{"RepoDigests": ["image@sha256:1"]}]))
-    sums = []
+    (out / "advisories").mkdir()
+    entries = tomllib.loads(SCRIPT.with_name("advisories.toml").read_text())
+    findings = [{"package": {"name": name, "version": entry["version"]}, "advisory": {"id": code}}
+                for name, entry in entries.items() for code in entry["ids"]]
+    for graph in ("core", "node"):
+        (out / "advisories" / f"{graph}.json").write_text(json.dumps({
+            "vulnerabilities": {"count": len(findings), "list": findings}, "warnings": {}}))
+    source = out / "dist" / "iresiphi-0.1.0.tar.gz"
+    source.write_bytes(b"source")
+    sums = [f"{hashlib.sha256(source.read_bytes()).hexdigest()}  ci-artifacts/dist/{source.name}"]
     for abi in ABIS:
         wheel = out / "dist" / f"iresiphi-0.1.0-{abi}-manylinux_2_28_x86_64.whl"
         wheel.write_bytes(abi.encode())
@@ -33,7 +44,8 @@ def evidence(root: Path) -> Path:
         (out / "audit" / f"{abi}-show.txt").write_text(
             'is consistent with the following platform tag: "manylinux_2_28_x86_64"\n')
         lines = [f"{case.rsplit('.', 1)[1]} ({case}) ... ok" for case in TESTS]
-        lines += ["test_x (python_files.Files.test_columnar_sources_produce_the_csv_result) ... skipped 'needs PyArrow'",
+        lines += ["Installed notices match the release inventory",
+                  "test_x (python_files.Files.test_columnar_sources_produce_the_csv_result) ... skipped 'needs PyArrow'",
                   "test_y (python_files.Files.test_postgres_rows_match_the_same_csv_recipe) ... skipped 'needs a server'",
                   "('glibc', '2.28')", f"Ran {len(TESTS) + 2} tests in 1s", "OK (skipped=2)"]
         (out / f"{abi}-clean-install.txt").write_text("\n".join(lines) + "\n")
@@ -84,7 +96,7 @@ class Qualify(unittest.TestCase):
         log = self.out / "cp312-cp312-clean-install.txt"
         log.write_text(log.read_text().replace("(python_files.Files.test_an_xlsx_sheet) ... ok",
                                                "(python_files.Files.test_an_xlsx_sheet) ... skipped 'no'"))
-        self.refused("XLSX is supported but its checks skipped")
+        self.refused("unexplained or unsupported skip: python_files.Files.test_an_xlsx_sheet")
 
     def test_a_failing_node_version_is_not_recorded(self):
         (self.out / "node.log").write_text("== Node 22.16.0\n# pass 3\n# fail 1\n== Node 24.11.1\nℹ pass 4\n")
