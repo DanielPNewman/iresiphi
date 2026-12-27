@@ -1059,7 +1059,7 @@ function outputOf(table: AnyOutput, what: string): Finished {
  * or the distinct values of columns of an earlier output. With columns, the output is a
  * summary: those columns come first, and each of `columns` is a total or is calculated
  * from totals, such as `lines.billed.sum().minus(lines.expected.sum())`. With `[]`, the
- * summary has one row for everything.
+ * summary has one row for everything, and none when there are no rows to summarise.
  */
 export function output<C extends Columns, P extends AnyRows | Expr<any> | readonly Expr<any>[]>(id: string, {
   oneRowPer, columns, eligible, filter, include = [],
