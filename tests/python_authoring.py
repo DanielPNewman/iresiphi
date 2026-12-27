@@ -3,10 +3,11 @@
 Golden recipes come from the builders, the fixture generator and ``examples/*.iresiphi``,
 which the Rust suites run. A hash that matches means the same canonical document.
 """
+import copy
 import datetime
 import importlib
-import copy
 import json
+import pickle
 import sys
 import tempfile
 import unittest
@@ -974,32 +975,63 @@ class Mistakes(unittest.TestCase):
                 per_kg = money
                 minimum = money
         self.fails(TypeError, "Rate.minimum is the same field as per_kg", shared)
-        amount = rsp.decimal()
-        first = type("Charge", (rsp.Record,), {"id": rsp.text(), "amount": amount}, identity="id")
-        self.fails(TypeError, "Credit.fee is the same field as amount",
-                   lambda: type("Credit", (rsp.Record,), {"id": rsp.text(), "fee": amount}, identity="id"))
-        self.assertEqual(first.amount.name, "amount")  # the refused name left the first record as it was
+        rate = type("Rate", (rsp.Record,), {"item": rsp.text(), "per_kg": rsp.decimal()}, identity="item")
+        self.fails(TypeError, "Dearer.minimum is the same field as per_kg",
+                   lambda: type("Dearer", (rate,), {"minimum": rate.per_kg}))
+
+    def test_a_field_can_have_another_name_in_another_record(self):
+        def fee_and_amount(field, other):
+            charge = type("Charge", (rsp.Record,), {"id": rsp.text(), "amount": field}, identity="id")
+            credit = type("Credit", (rsp.Record,), {"id": rsp.text(), "fee": other(field), "amount": rsp.decimal()},
+                          identity="id")
+            charges, credits = rsp.source("charges", charge), rsp.source("credits", credit)
+            out = collect(one_output(charges, {
+                "amount": charges.amount, "fee": charges.lookup(credits, on={"id": charges.id}).fee,
+            }), charges="id,amount\n1,5.00\n", credits="id,fee,amount\n1,1.50,9.00\n")["out"]
+            return column(out, "amount") + column(out, "fee")
+        for other in (lambda field: field, copy.copy, copy.deepcopy, lambda field: pickle.loads(pickle.dumps(field))):
+            self.assertEqual(fee_and_amount(rsp.decimal(), other), [D("5.00"), D("1.50")])
 
     def test_a_field_of_a_refused_record_can_be_used_again(self):
-        for names, identity in ((("one", "two"), "one"), (("one", "_two"), "one"), (("one",), "missing")):
-            with self.subTest(names=names, identity=identity):
-                field = rsp.text()
-                with self.assertRaises(TypeError):
-                    type("Refused", (rsp.Record,), dict.fromkeys(names, field), identity=identity)
-                self.assertEqual(field.name, "")
-                self.assertEqual(type("Taken", (rsp.Record,), {"id": field}, identity="id").id.name, "id")
+        class Strict(rsp.Record):
+            id = rsp.text()
 
-    def test_a_copy_of_a_field_takes_another_name(self):
-        for copied in (copy.copy, copy.deepcopy):
-            with self.subTest(copied.__name__):
-                charge = type("Charge", (rsp.Record,), {"id": rsp.text(), "amount": rsp.decimal("value", nullable=True)},
-                              identity="id")
-                credit = type("Credit", (rsp.Record,), {"id": copied(charge.id), "fee": copied(charge.amount)}, identity="id")
-                self.assertEqual((charge.amount.name, credit.fee.name), ("amount", "fee"))
-                credits = rsp.source("credits", credit)
-                recipe = json.loads(one_output(credits, {"fee": credits.fee}).to_json())
-                fields = recipe["sources"][0]["projection"]["fields"]
-                self.assertEqual((fields["fee"]["path"], fields["fee"]["nullable"]), ("value", True))
+            def __init_subclass__(cls, accepted=False, **given):
+                super().__init_subclass__(**given)
+                if not accepted:
+                    raise TypeError("not accepted")
+        field = rsp.decimal()
+        self.fails(TypeError, "not accepted", lambda: type("Refused", (Strict,), {"wrong": field}, identity="id"))
+        self.fails(TypeError, "no field 'missing'", lambda: type("Refused", (rsp.Record,), {"wrong": field}, identity="missing"))
+        accepted = type("Accepted", (Strict,), {"right": field}, identity="id", accepted=True)
+        rows = rsp.source("rows", accepted)
+        self.assertEqual(column(collect(one_output(rows, {"right": rows.right}), rows="id,right\n1,2.50\n")["out"], "right"),
+                         [D("2.50")])
+
+    def test_a_field_from_a_plain_class(self):
+        class Priced:
+            amount = rsp.decimal()
+
+        class Base(rsp.Record, identity="id"):
+            id = rsp.text()
+            amount = rsp.decimal()
+
+        class Row(Priced, Base):
+            pass
+        rows = rsp.source("rows", Row)
+        self.assertEqual(column(collect(one_output(rows, {"amount": rows.amount}), rows="id,amount\n1,2.50\n")["out"], "amount"),
+                         [D("2.50")])
+
+    def test_a_kind_of_field_keeps_what_it_adds(self):
+        class Labelled(type(rsp.text())):
+            labels = ()
+
+            def __set_name__(self, owner, name):
+                super().__set_name__(owner, name)
+                self.labels = [*self.labels, name]
+        declared = type("Item", (rsp.Record,), {"code": Labelled("string")}, identity="code").code
+        for copied in (copy.copy(declared), copy.deepcopy(declared)):
+            self.assertEqual((type(copied), copied.labels), (Labelled, ["code"]))
 
     def test_a_field_without_parentheses(self):
         for name in ("text", "decimal", "integer", "boolean", "date", "timestamp", "month", "period"):
@@ -1023,6 +1055,10 @@ class Mistakes(unittest.TestCase):
                        lambda: window(function="row_numbr", order_by=order, **extra))
         self.fails(TypeError, "window ranked: column 'n' takes the name of a column as its value",
                    lambda: window(function="lag", order_by=order, value=self.review.quantity))
+        self.fails(KeyError, "window ranked: column 'n': output review has no column 'quantty'; did you mean 'quantity'?",
+                   lambda: window(function="lag", order_by=order, value="quantty"))
+        self.fails(TypeError, "window ranked: column 'n' has no function review.quantity; use one of",
+                   lambda: window(function=self.review.quantity, order_by=order))
         empty = rsp.output("empty", one_row_per=lines, columns={})
         self.fails(TypeError, "window ranked: column 'n' takes the name of a column as its value",
                    lambda: rsp.window("ranked", over=empty, columns={"n": {"function": "lag", "value": 42}}))

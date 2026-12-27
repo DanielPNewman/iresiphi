@@ -848,12 +848,11 @@ class Field:
         self.kind, self.path, self.nullable, self.month = kind, path, nullable, month
         self.name = ""
 
-    def __copy__(self) -> Field:
-        """The same declaration for another name."""
-        return Field(self.kind, self.path, self.nullable, self.month)
-
-    def __deepcopy__(self, memo: dict[int, Any]) -> Field:
-        return self.__copy__()
+    def __set_name__(self, owner: type, name: str) -> None:
+        if name in ("lookup", "details") or name.startswith("_"):
+            raise TypeError(f"{owner.__name__}.{name}: rows use that name themselves; "
+                            "rename the field and give the original as path=")
+        self.name = name
 
     @overload
     def __get__(self, rows: None, owner: type) -> Field: ...
@@ -862,9 +861,11 @@ class Field:
     def __get__(self, rows: Record | None, owner: type) -> Field | Expr:
         if rows is None:
             return self
+        # Another record may have taken the field under another name since.
+        name = rows._names.get(self, self.name)
         path = [step.id for step in rows._path]
-        return Expr(self.kind, b.ref(rows._source.id, self.name, path),
-                    f"{path[-1] if path else rows._source.id}.{self.name}", rows._scope, rows._path)
+        return Expr(self.kind, b.ref(rows._source.id, name, path),
+                    f"{path[-1] if path else rows._source.id}.{name}", rows._scope, rows._path)
 
 
 def text(path: str | None = None, nullable: bool = False) -> Field:
@@ -924,6 +925,7 @@ class Record:
     _identity: list[str] = []
     _grain: list[str] = []
     _fields: dict[str, Field] = {}
+    _names: dict[Field, str] = {}
     _source: _Source
     _path: tuple[_Relationship, ...]
     _scope: _Scope
@@ -935,26 +937,24 @@ class Record:
                 raise TypeError(f"{cls.__name__}.{name} is the function {value.__name__}; "
                                 f"call it, as in {name} = rsp.{value.__name__}()")
         own = {name: value for name, value in vars(cls).items() if isinstance(value, Field)}
-        names: dict[int, str] = {}
-        for name, field in own.items():
-            if name in ("lookup", "details") or name.startswith("_"):
-                raise TypeError(f"{cls.__name__}.{name}: rows use that name themselves; "
-                                "rename the field and give the original as path=")
-            # A field reads the column of the one name it holds, so a second name would move the first
-            # to another column. The same name again, as in two records that share a field, moves nothing.
-            first = names.setdefault(id(field), field.name or name)
+        cls._fields = {**cls._fields, **own}
+        # Reading rows.minimum gives only the field, not the name it was read by, so a field
+        # has one name in a record. It may have another in another record. A plain class that
+        # the record takes attributes from can hold fields too.
+        cls._names = {}
+        members = {name: value for held_by in reversed(cls.__mro__) for name, value in vars(held_by).items()}
+        for name, field in members.items():
+            if not isinstance(field, Field):
+                continue
+            first = cls._names.setdefault(field, name)
             if first != name:
                 raise TypeError(f"{cls.__name__}.{name} is the same field as {first}, and a field reads one column; "
                                 "make a field for each name, such as with one call of rsp.decimal() for each")
-        cls._fields = {**cls._fields, **own}
         if identity is not None:
             cls._identity = cls._grain = b._list(identity)
         if grain is not None:
             cls._grain = b._list(grain)
         _known_fields([*cls._identity, *cls._grain], cls, cls.__name__)
-        # Only now, so that a class that is refused leaves the fields it was given as they were.
-        for name, field in own.items():
-            field.name = name
 
     def __init__(self) -> None:
         raise TypeError(f"{type(self).__name__} describes rows; get some with source() or population()")
@@ -1344,7 +1344,7 @@ def window(id: str, *, over: Output, columns: Mapping[str, Mapping[str, Any]]) -
         function, value = definition.get("function"), definition.get("value")
         if function is None:
             raise TypeError(f'{what} needs a function, such as "function": "row_number"')
-        if function not in _COUNTING_WINDOWS + _VALUE_WINDOWS:
+        if not isinstance(function, str) or function not in _COUNTING_WINDOWS + _VALUE_WINDOWS:
             raise TypeError(f"{what} has no function {function!r}; use one of "
                             f"{', '.join(_COUNTING_WINDOWS + _VALUE_WINDOWS)}")
         counts = function in _COUNTING_WINDOWS
@@ -1355,6 +1355,8 @@ def window(id: str, *, over: Output, columns: Mapping[str, Mapping[str, Any]]) -
         if value is not None and not isinstance(value, str):
             example = "".join(f', such as "value": "{column}"' for column in list(over._columns)[:1])
             raise TypeError(f"{what} takes the name of a column as its value{example}")
+        if not counts and value not in over._columns:
+            raise KeyError(f"{what}: output {over._id} has no column {value!r}{_suggest(value, over._columns)}")
         kind = "int64" if counts else over[value]._kind
         names[name] = Expr(kind, {"op": "window_column"}, f"{id}.{name}", None)
         windows.append({**definition, "name": name})
