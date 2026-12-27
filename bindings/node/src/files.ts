@@ -61,6 +61,29 @@ const binding = (path: Binding['path'], adapter: Binding['adapter'], settings: {
   path, adapter,
   settings: Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) as {[name: string]: Data}});
 
+const formatsAllowed = ['dateFormat', 'timestampFormat', 'timezone', 'numberFormat'];
+const jsonAllowed = [...formatsAllowed, 'allowAbsentFields'];
+
+function distance(key: string, name: string): number {
+  let row = Array.from({length: name.length + 1}, (_, i) => i);
+  for (let i = 0; i < key.length; i++) {
+    const next = [i + 1];
+    for (let j = 0; j < name.length; j++)
+      next.push(Math.min(next[j]! + 1, row[j + 1]! + 1, row[j]! + Number(key[i] !== name[j])));
+    row = next;
+  }
+  return row[name.length]!;
+}
+
+function checked<T extends object>(options: T, allowed: string[]): T {
+  for (const key of Object.keys(options)) {
+    if (allowed.includes(key)) continue;
+    const [closest] = [...allowed].sort().sort((a, b) => distance(key, a) - distance(key, b));
+    throw require('../runtime').failure('INVALID_BINDING', `Unknown option ${key}. Did you mean ${closest}?`);
+  }
+  return options;
+}
+
 const written = ({dateFormat, timestampFormat, timezone, numberFormat}: Formats) => ({
   date_format: dateFormat, timestamp_format: timestampFormat, timezone, number_format: numberFormat});
 
@@ -84,19 +107,21 @@ function digits(value: number): string {
 }
 
 /** A parsed value as JSON. `JSON.stringify` would leave out or change what JSON cannot hold. */
-function parsed(value: unknown, depth = 0): string {
+function parsed(value: unknown, depth = 0, position = 'root'): string {
   if (depth > PARSED_DEPTH) throw new Unwritable('it is nested too deeply, or contains itself');
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new Unwritable('it holds a number that is NaN or infinite, which JSON cannot hold');
+    if (Number.isInteger(value) && !Number.isSafeInteger(value))
+      throw new Unwritable(`unsafe whole number at ${position}. Use original Buffer or Uint8Array bytes, or bigint from exact digits. Converting a rounded Number cannot repair it.`);
     return digits(value);
   }
   // From, not map, so that a hole in a list is refused and not left out.
-  if (Array.isArray(value)) return `[${Array.from(value, item => parsed(item, depth + 1)).join()}]`;
+  if (Array.isArray(value)) return `[${Array.from(value, (item, index) => parsed(item, depth + 1, `${position}[${index}]`)).join()}]`;
   const kind = typeof value === 'object' ? Object.getPrototypeOf(value) : undefined;
   if (kind === null || (kind !== undefined && Object.getPrototypeOf(kind) === null))
-    return `{${Object.entries(value as object).map(([key, item]) => `${JSON.stringify(key)}:${parsed(item, depth + 1)}`).join()}}`;
+    return `{${Object.entries(value as object).map(([key, item], index) => `${JSON.stringify(key)}:${parsed(item, depth + 1, `${position} member ${index + 1}`)}`).join()}}`;
   throw new Unwritable(`it holds a ${typeof value === 'object' ? kind.constructor?.name ?? 'object' : typeof value}, which JSON cannot hold`);
 }
 
@@ -130,16 +155,16 @@ function input(each: unknown, listed: boolean): string | InMemory {
  * `numberFormat` is for numbers held as text. A JSON number is always read as it is.
  */
 export const json = (path: JsonInput | readonly JsonInput[], formats: Formats & {allowAbsentFields?: string[]} = {}): Binding =>
-  binding(Array.isArray(path) ? path.map(each => input(each, true)) : input(path, false), 'json', {...written(formats), allow_absent_fields: formats.allowAbsentFields});
+  binding(Array.isArray(path) ? path.map(each => input(each, true)) : input(path, false), 'json', {...written(checked(formats, jsonAllowed)), allow_absent_fields: formats.allowAbsentFields});
 
 /** An NDJSON file: one JSON value on each line, and each line is a row. Formats apply as in `json`. */
-export const ndjson = (path: Files, formats: Formats & {allowAbsentFields?: string[]} = {}): Binding => file(path, 'ndjson', {...written(formats), allow_absent_fields: formats.allowAbsentFields});
+export const ndjson = (path: Files, formats: Formats & {allowAbsentFields?: string[]} = {}): Binding => file(path, 'ndjson', {...written(checked(formats, jsonAllowed)), allow_absent_fields: formats.allowAbsentFields});
 
 /** A local Parquet file. Experimental: the whole file is held in memory, twice while it is decoded, and the decoder's own buffers count toward no limit. See docs/support.md. */
-export const parquet = (path: Files, formats: Formats = {}): Binding => file(path, 'parquet', written(formats));
+export const parquet = (path: Files, formats: Formats = {}): Binding => file(path, 'parquet', written(checked(formats, formatsAllowed)));
 
 /** A local Arrow IPC file or stream. Experimental: the whole file is held in memory. See docs/support.md. */
-export const arrow = (path: Files, formats: Formats = {}): Binding => file(path, 'arrow', written(formats));
+export const arrow = (path: Files, formats: Formats = {}): Binding => file(path, 'arrow', written(checked(formats, formatsAllowed)));
 
 /**
  * A CSV file, with its column names on line 1 unless `headerRow` says which. Lines above
@@ -148,10 +173,13 @@ export const arrow = (path: Files, formats: Formats = {}): Binding => file(path,
  * in a text field, where it is empty text. `nullTokens` are the cells that mean a missing
  * value in any field, instead of `\N`. Include `''` when blank text is missing too.
  */
-export const csv = (path: Files, {headerRow, encoding, delimiter, quote, nullTokens, leaveOut, ...formats}: {
+export const csv = (path: Files, options: {
   headerRow?: number; encoding?: string; delimiter?: string; quote?: string; nullTokens?: string[]; leaveOut?: LeaveOut;
-} & Formats = {}): Binding => file(path, 'csv', {
+} & Formats = {}): Binding => {
+  const {headerRow, encoding, delimiter, quote, nullTokens, leaveOut, ...formats} = checked(options, [...formatsAllowed, 'headerRow', 'encoding', 'delimiter', 'quote', 'nullTokens', 'leaveOut']);
+  return file(path, 'csv', {
   header_row: headerRow, encoding, delimiter, quote, null_tokens: nullTokens, leave_out: leaveOut, ...written(formats)});
+};
 
 /**
  * One sheet of an Excel workbook, or a range in it, with its column names in `headerRow`.
@@ -167,7 +195,8 @@ export const csv = (path: Files, {headerRow, encoding, delimiter, quote, nullTok
 export function xlsx(path: Files, options: ({sheet: string | number; range?: string} | {sheet?: undefined; range: string}) & Sheet): Binding;
 /** Every sheet of a workbook, for `inspect`. A run needs one, or a range. */
 export function xlsx(path: Files, options?: {sheet?: undefined; range?: undefined} & Sheet): Unnamed;
-export function xlsx(path: Files, {sheet, range, headerRow = 1, decimalQuantization, excelDates, leaveOut, ...formats}: {sheet?: string | number; range?: string} & Sheet = {}): Binding | Unnamed {
+export function xlsx(path: Files, options: {sheet?: string | number; range?: string} & Sheet = {}): Binding | Unnamed {
+  const {sheet, range, headerRow = 1, decimalQuantization, excelDates, leaveOut, ...formats} = checked(options, [...formatsAllowed, 'sheet', 'range', 'headerRow', 'decimalQuantization', 'excelDates', 'leaveOut']);
   return file(path, 'xlsx', {
     sheet, range, header_row: headerRow, decimal_quantization: decimalQuantization, excel_dates: excelDates, leave_out: leaveOut, ...written(formats)});
 }
@@ -180,17 +209,24 @@ type Sheet = {
 export function sqlite(path: string, options: {table: string; timezone?: string | {[field: string]: string}}): Binding;
 /** Every table of a database, for `inspect`. A run needs the name of one. */
 export function sqlite(path: string, options?: {table?: undefined; timezone?: string | {[field: string]: string}}): Unnamed;
-export function sqlite(path: string, {table, timezone}: {table?: string; timezone?: string | {[field: string]: string}} = {}): Binding | Unnamed {
+export function sqlite(path: string, options: {table?: string; timezone?: string | {[field: string]: string}} = {}): Binding | Unnamed {
+  const {table, timezone} = checked(options, ['table', 'timezone']);
   return file(path, 'sqlite', {table, timezone});
 }
 
 /** Bind a PostgreSQL table by Unix socket path or PostgreSQL URI. TCP requires an explicit database target allowlist. */
-export const postgres = (socket: string, {database, user, schema = 'public', table, timezone, sslmode, passwordEnv}: {
+export const postgres = (socket: string, options: {
   database: string; user: string; schema?: string; table: string;
   timezone?: string | {[field: string]: string}; sslmode?: 'verify-full' | 'verify-ca' | 'require' | 'disable'; passwordEnv?: string;
-}): Binding => file(socket, 'postgres', {database, user, schema, table, timezone, sslmode, password_env: passwordEnv});
+}): Binding => {
+  const {database, user, schema = 'public', table, timezone, sslmode, passwordEnv} = checked(options, ['database', 'user', 'schema', 'table', 'timezone', 'sslmode', 'passwordEnv']);
+  return file(socket, 'postgres', {database, user, schema, table, timezone, sslmode, password_env: passwordEnv});
+};
 
 /** Bind a Snowflake table through a named profile in an external TOML file. */
-export const snowflake = (config: string, {profile, database, schema = 'PUBLIC', table}: {
+export const snowflake = (config: string, options: {
   profile: string; database: string; schema?: string; table: string;
-}): Binding => file(config, 'snowflake', {profile, database, schema, table});
+}): Binding => {
+  const {profile, database, schema = 'PUBLIC', table} = checked(options, ['profile', 'database', 'schema', 'table']);
+  return file(config, 'snowflake', {profile, database, schema, table});
+};

@@ -193,3 +193,4 @@ async function readBundle(directory) {
     rows.map(row => Object.fromEntries(columns.map((column, i) => [column, fromTagged(row[i])])))]));
 }
 module.exports = {Recipe, Run, Pipeline, load, plan, run, inspect, readBundle, IresiphiError};
+Object.defineProperty(module.exports, 'failure', {value: failure});
