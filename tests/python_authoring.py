@@ -527,12 +527,19 @@ class Running(unittest.TestCase):
 
         parcels, bands = rsp.source("parcels", Parcel), rsp.source("bands", Band)
         band = parcels.lookup(bands, on={}, when=[
-            rsp.in_range(parcels.weight, bands.low, bands.high),
+            rsp.in_range(parcels.weight * D("0.5"), bands.low, bands.high),
             rsp.in_range(parcels.zone, bands.first, bands.last, "inclusive"),
         ])
-        out = collect(one_output(parcels, {"band": band.id}), parcels="id,weight,zone\n1,5,2\n2,10,2\n3,1,9\n",
+        out = collect(one_output(parcels, {"band": band.id}), parcels="id,weight,zone\n1,10,2\n2,20,2\n3,2,9\n",
                       bands="id,low,high,first,last\na,0,10,1,2\nb,10,\\N,1,2\n")["out"]
         self.assertEqual(column(out, "band"), ["a", "b", None])
+
+    def test_lookup_on_a_calculated_date_without_equality_keys(self):
+        price = lines.lookup(prices, on={}, when=rsp.valid_on(lines.sold.add_days(1), prices.start, prices.end))
+        out = collect(one_output(lines, {"price": price.price}),
+                      lines="id,sku,quantity,sold\n1,A,2,2026-01-31\n",
+                      prices="id,sku,price,start,end\n1,A,10,2026-01-01,2026-02-01\n2,A,20,2026-02-01,\\N\n")["out"]
+        self.assertEqual(column(out, "price"), [D("20")])
 
     def test_details(self):
         refund = lines.details(refunds, on={"line": lines.id})
@@ -1252,9 +1259,9 @@ class Mistakes(unittest.TestCase):
                    lambda: lines.lookup(prices, on={"sku": lines.quantity}))
         self.fails(TypeError, "'A' is a constant", lambda: lines.lookup(prices, on={"sku": "A"}))
         self.fails(TypeError, "reads none", lambda: lines.lookup(prices, on={"sku": rsp.constant("A")}))
-        self.fails(TypeError, "valid_on(): case(lines.sku == 'A', lines.sold, lines.sold) is calculated",
+        self.fails(TypeError, "valid_on(): calculate the value from fields of lines",
                    lambda: lines.lookup(prices, on={"sku": lines.sku}, when=rsp.valid_on(
-                       rsp.case(lines.sku == "A", lines.sold, lines.sold), prices.start, prices.end)))
+                       rsp.coalesce(self.price.start, lines.sold).add_days(1), prices.start, prices.end)))
         self.fails(TypeError, "on[prices.sku.trim()]: prices.sku is not a value of <Line rows of lines>",
                    lambda: lines.lookup(prices, on=[(prices.sku.trim(), prices.sku)]))
         self.fails(TypeError, "lines.sku.trim() is not a value of <Price rows of prices>",

@@ -74,10 +74,10 @@ export interface RelationshipDeclaration {
   /** Each key is the name of a field, or an expression over one record's fields. */
   from_keys: (string | Expression)[]; to_keys: (string | Expression)[];
   cardinality: 'one_to_one' | 'many_to_one' | 'one_to_many';
-  validity?: {date: string; valid_from: string; valid_to: string} | null;
+  validity?: {date: string | Expression; valid_from: string; valid_to: string} | null;
   strict?: boolean;
   period?: {key: string; date: string; calendar: Calendar} | null;
-  range_keys?: {value: string; lower: string; upper: string; bounds?: RangeBounds}[];
+  range_keys?: {value: string | Expression; lower: string; upper: string; bounds?: RangeBounds}[];
 }
 export interface PopulationDeclaration {
   id: string; recipients: string; filter?: Expression | null;

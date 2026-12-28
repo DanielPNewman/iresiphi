@@ -319,6 +319,15 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
     assert.deepEqual(column(out, 'price'), ['10.00', '10.00', '12.50']);
   });
 
+  test('a calculated date chooses an interval without equality keys', async () => {
+    const price = lines.lookup(prices, {when: rsp.validOn(lines.sold.addDays(1), prices.start, prices.end)});
+    const {out} = await collect(oneOutput(lines, {price: price.price}), {
+      lines: 'id,sku,quantity,sold\n1,A,2,2026-01-31\n',
+      prices: 'id,sku,price,start,end\n1,A,10,2026-01-01,2026-02-01\n2,A,20,2026-02-01,\\N\n',
+    });
+    assert.deepEqual(column(out, 'price'), ['20']);
+  });
+
   test('two lookups of one target', async () => {
     const moves = rsp.source('moves', rsp.record({id: rsp.text(), origin: rsp.text(), destination: rsp.text()}, {identity: 'id'}));
     const places = rsp.source('places', rsp.record({code: rsp.text(), city: rsp.text()}, {identity: 'code'}));
@@ -335,9 +344,9 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
       id: rsp.text(), low: rsp.decimal(), high: rsp.decimal({nullable: true}), first: rsp.integer(), last: rsp.integer(),
     }, {identity: 'id'}));
     const band = parcels.lookup(bands, {when: [
-      rsp.inRange(parcels.weight, bands.low, bands.high), rsp.inRange(parcels.zone, bands.first, bands.last, 'inclusive')]});
+      rsp.inRange(parcels.weight.times('0.5'), bands.low, bands.high), rsp.inRange(parcels.zone, bands.first, bands.last, 'inclusive')]});
     const {out} = await collect(oneOutput(parcels, {band: band.id}),
-      {parcels: 'id,weight,zone\n1,5,2\n2,10,2\n3,1,9\n', bands: 'id,low,high,first,last\na,0,10,1,2\nb,10,\\N,1,2\n'});
+      {parcels: 'id,weight,zone\n1,10,2\n2,20,2\n3,2,9\n', bands: 'id,low,high,first,last\na,0,10,1,2\nb,10,\\N,1,2\n'});
     assert.deepEqual(column(out, 'band'), ['a', 'b', null]);
   });
 
@@ -662,8 +671,8 @@ describe('a mistake the compiler cannot see fails on the line that holds it', ()
   fails('prices.sku is text, but lines.quantity is decimal', () => lines.lookup(prices, {on: {sku: lines.quantity}}));
   fails('on.sku: rows match on fields, and A is not one', () => lines.lookup(prices, {on: {sku: 'A'}}));
   fails('reads none', () => lines.lookup(prices, {on: {sku: rsp.constant('text', 'A')}}));
-  fails('validOn(): case(lines.sku.equals("A"), lines.sold, lines.sold) is calculated', () => lines.lookup(prices, {on: {sku: lines.sku},
-    when: rsp.validOn(rsp.case(lines.sku.equals('A'), lines.sold, lines.sold), prices.start, prices.end)}));
+  fails("validOn(): calculate the value from fields of lines", () => lines.lookup(prices, {on: {sku: lines.sku},
+    when: rsp.validOn(rsp.coalesce(price.start, lines.sold).addDays(1), prices.start, prices.end)}));
   fails('on.prices.sku.trim(): prices.sku is not a value of lines rows', () => lines.lookup(prices, {on: [[prices.sku.trim(), prices.sku]]}));
   fails('lines.sku.trim() is not a value of prices rows', () => lines.lookup(prices, {on: [[lines.sku.trim(), lines.sku]]}));
   fails('is not a value of lines_prices rows', () => price.lookup(reasons, {on: {code: lines.sku.trim()}}));

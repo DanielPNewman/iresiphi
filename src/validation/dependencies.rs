@@ -1,7 +1,7 @@
 //! Work out, from the recipe alone, which declarations each output depends on: what a
 //! fault in one of them could affect.
 use super::{
-    declarations::{key_path, relationship_reads},
+    declarations::relationship_reads,
     expressions::{children, fields_read},
 };
 use crate::model::*;
@@ -212,8 +212,7 @@ fn reads_beside_tiers(r: &Recipe, out: &Output) -> Vec<Declaration> {
 fn relationship_dependencies(r: &Recipe, rel: &Relationship) -> Vec<Declaration> {
     let sides = [&rel.from, &rel.to];
     let mut found: Vec<_> = sides.map(|id| Declaration::rows(r, id)).into();
-    let date = rel.validity.iter().map(|v| key_path(r, &rel.from, &v.date));
-    let keys = relationship_reads(r, rel).into_iter().chain(date);
+    let keys = relationship_reads(r, rel).into_iter();
     let hops = keys.flat_map(|(path, _)| path);
     found.extend(hops.map(|id| Declaration::Relationship(id.to_owned())));
     found
