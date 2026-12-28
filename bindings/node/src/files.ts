@@ -20,6 +20,7 @@ import type {Binding, Data, InMemory, Unnamed} from '../runtime';
 
 /** What a file writes around the digits of a number. `negative` is how it marks one below zero, beside a minus in front. */
 export interface NumberFormat {
+  percent?: 'fraction';
   thousands?: ',' | '.' | ' ' | "'"; decimal?: '.' | ','; symbol?: string; negative?: 'minus' | 'brackets' | 'trailing_minus';
 }
 
