@@ -273,10 +273,32 @@ fn a_comma_that_can_mark_thousands_or_decimals_is_noted() {
         let first = &table["columns"][1]["reads_as"][0]["number_format"];
         assert_eq!(first, &json!({"thousands": ","}), "{format}");
     }
+    // One for the file or for a field with the name of the column does, and comes first.
     for format in [json!({"thousands": ","}), json!({"decimal": ","})] {
-        let table = csv(json!({"number_format": format}), &[], &whole);
-        assert!(codes(&table).is_empty(), "{format}");
-        assert_eq!(table["columns"][1]["reads_as"][0]["number_format"], format);
+        let other = json!({"thousands": " "});
+        for declared in [format.clone(), json!({"price": format, "area": other})] {
+            let table = csv(json!({"number_format": declared}), &[], &whole);
+            assert!(codes(&table).is_empty(), "{declared}");
+            assert_eq!(table["columns"][1]["reads_as"][0]["number_format"], format);
+        }
+    }
+    // The column of a JSON file is a pointer.
+    let settings = json!({"number_format": {"price": {"decimal": ","}}});
+    let text = br#"[{"price": "1,250", "area": "3,125"}]"#;
+    let table = Files::new().report("json", settings, &[], &[text])["tables"][0].clone();
+    assert_eq!(codes(&table), ["AMBIGUOUS_NUMBER"]);
+    assert!(table["notes"][0].to_string().contains("area"));
+    // But not when it does not read the values.
+    for (format, values) in [
+        (json!({"symbol": "$"}), ["$1,250", "$12,500"]),
+        (json!({"negative": "brackets"}), ["1,250", "12,500"]),
+    ] {
+        for declared in [format.clone(), json!({"price": format})] {
+            let table = csv(json!({"number_format": declared}), &[], &file(&values));
+            assert_eq!(codes(&table), ["AMBIGUOUS_NUMBER"], "{declared}");
+            let first = &table["columns"][1]["reads_as"][0]["number_format"];
+            assert_eq!(first["thousands"], ",", "{declared}");
+        }
     }
 }
 

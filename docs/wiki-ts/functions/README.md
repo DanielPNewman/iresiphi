@@ -461,7 +461,7 @@ for (const column of table.columns) console.log(column.name, column.reads_as);
 console.log(table.key?.unique, table.notes);
 ```
 
-A comma in `1,234` can mark thousands or decimals. When every value with a comma can be read both ways and none has another separator, the thousands reading comes first and an `AMBIGUOUS_NUMBER` note says that the two differ by a factor of 1000. Ask whoever sent the file which is right.
+A comma in `1,234` can mark thousands or decimals. When every value with a comma can be read both ways and none has another separator, the thousands reading comes first and an `AMBIGUOUS_NUMBER` note says that the two differ by a factor of 1000. Ask whoever sent the file which is right. A `numberFormat` in the binding settles it when it reads the values and is for the whole file or for a field with the name of the column.
 
 ---
 

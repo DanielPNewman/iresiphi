@@ -77,7 +77,7 @@ The codes in `notes` are `POSSIBLE_TOTAL`, `HEADER_ROW`, `DUPLICATE_HEADER`, `ON
 
 ### Usage Notes
 
-- Nothing is chosen for you. Dates such as `01/02/2026` fit two formats, and `1,234` is one thousand or one and a bit. Both readings are listed. When every value with a comma can be read both ways and none has another separator, the thousands reading comes first and an `AMBIGUOUS_NUMBER` note says that the two differ by a factor of 1000. Ask whoever sent the file which is right.
+- Nothing is chosen for you. Dates such as `01/02/2026` fit two formats, and `1,234` is one thousand or one and a bit. Both readings are listed. When every value with a comma can be read both ways and none has another separator, the thousands reading comes first and an `AMBIGUOUS_NUMBER` note says that the two differ by a factor of 1000. Ask whoever sent the file which is right. A `number_format` in the binding settles it when it reads the values and is for the whole file or for a field with the name of the column.
 - A code such as `007` is only read as text, because a number would lose its zeros.
 - `unique` is true of this file. It does not say that the next file will have no repeats.
 - In nested JSON, name a key column of a surrounding record from the top of the document, with `*` for each element: `key=["/invoices/*/id", "/invoices/*/lines/*/id"]`.

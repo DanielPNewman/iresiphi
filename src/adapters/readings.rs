@@ -226,8 +226,6 @@ struct Numbers {
     comma_shown: bool,
     /// The first values with a comma that can mark thousands or decimals, as in `1,250`.
     comma_places: Vec<String>,
-    /// Whether the binding declares one format for every column, and so says what a comma is.
-    settled: bool,
 }
 
 /// What a comma marks in a number.
@@ -240,6 +238,8 @@ enum Comma {
 struct NumberWay {
     format: NumberFormat,
     declared: bool,
+    /// Whether it is declared for this column, and so says what a comma is if it reads one.
+    own: bool,
     /// Whether each value so far is a whole number.
     whole: bool,
     misses: Misses,
@@ -266,14 +266,27 @@ pub(super) struct UnclearComma<'a> {
 }
 
 impl Numbers {
-    fn new(declared: &[NumberFormat], settled: bool) -> Self {
-        let way = |format, declared| NumberWay {
+    /// For the column `name`. A format that is declared for it comes before those that are
+    /// declared for other fields.
+    fn new(declared: &[(Option<String>, NumberFormat)], name: &str) -> Self {
+        let way = |format, declared, own| NumberWay {
             format,
             declared,
+            own,
             whole: true,
             misses: Misses::default(),
         };
-        let mut formats: Vec<_> = declared.iter().map(|f| way(f.clone(), true)).collect();
+        // The column of a JSON file is a pointer, and its field often has the name at the end.
+        let last = name.rsplit('/').next();
+        let own = |field: &Option<String>| {
+            let field = field.as_deref();
+            field.is_none_or(|field| field == name || Some(field) == last)
+        };
+        let declared = declared.iter();
+        let mut formats: Vec<_> = declared
+            .map(|(field, format)| way(format.clone(), true, own(field)))
+            .collect();
+        formats.sort_by_key(|way| !way.own);
         for thousands in [None, Some(','), Some('.'), Some(' '), Some('\'')] {
             for decimal in ['.', ','] {
                 if thousands != Some(decimal) {
@@ -283,7 +296,7 @@ impl Numbers {
                         symbol: None,
                         negative: Negative::Minus,
                     };
-                    formats.push(way(format, false));
+                    formats.push(way(format, false, false));
                 }
             }
         }
@@ -292,7 +305,6 @@ impl Numbers {
             comma: false,
             comma_shown: false,
             comma_places: Vec::new(),
-            settled,
         }
     }
 
@@ -369,17 +381,19 @@ impl Numbers {
     }
 
     /// The formats in which a comma marks thousands and decimals, when both read the same
-    /// values. None when another format reads more, or the binding declares one format for
-    /// the file. A format declared for a field may be meant for another column than this.
+    /// values. None when another format reads more, or one that is declared for this column
+    /// reads as many.
     fn unclear_comma(&self) -> Option<(&NumberWay, &NumberWay)> {
-        if self.settled || self.comma_shown || self.comma_places.is_empty() {
+        if self.comma_shown || self.comma_places.is_empty() {
             return None;
         }
         let way = |comma| self.formats.iter().find(|way| way.comma() == Some(comma));
         let (thousands, decimals) = (way(Comma::Thousands)?, way(Comma::Decimals)?);
         let misses = thousands.misses.count;
-        let reads_more = self.formats.iter().any(|way| way.misses.count < misses);
-        (!reads_more).then_some((thousands, decimals))
+        let settles =
+            |way: &NumberWay| way.misses.count < misses || (way.own && way.misses.count == misses);
+        let settled = self.formats.iter().any(settles);
+        (!settled).then_some((thousands, decimals))
     }
 
     /// The formats to report. One that fits no better than a simpler one is left out, as
@@ -408,14 +422,13 @@ impl Numbers {
     }
 }
 
-/// The formats a binding declares, for any of its fields. `inspect` has no fields to match
-/// them with, so each is tried on every column.
+/// The formats a binding declares, for any of its fields. `inspect` has no recipe that says
+/// which column a field reads, so each is tried on every column.
 #[derive(Default)]
 pub(super) struct Declared {
     dates: Vec<DateFormat>,
-    numbers: Vec<NumberFormat>,
-    /// Whether the number format is declared for the whole file and not for some fields.
-    every_number: bool,
+    /// Each with the name of its field, or without one when it is for the whole file.
+    numbers: Vec<(Option<String>, NumberFormat)>,
 }
 
 impl Declared {
@@ -440,15 +453,14 @@ impl Declared {
         match binding.settings.get(NUMBER_FORMAT) {
             None => {}
             Some(Json::Object(fields)) if fields.values().any(Json::is_object) => {
-                for format in fields.values() {
+                for (field, format) in fields {
                     let format = NumberFormat::from_json(format).map_err(invalid(NUMBER_FORMAT))?;
-                    declared.numbers.push(format);
+                    declared.numbers.push((Some(field.clone()), format));
                 }
             }
             Some(format) => {
                 let format = NumberFormat::from_json(format).map_err(invalid(NUMBER_FORMAT))?;
-                declared.numbers.push(format);
-                declared.every_number = true;
+                declared.numbers.push((None, format));
             }
         }
         Ok(declared)
@@ -456,7 +468,8 @@ impl Declared {
 }
 
 impl Readings {
-    pub(super) fn new(adapter: Adapter, declared: &Declared) -> Self {
+    /// For the column `name`.
+    pub(super) fn new(adapter: Adapter, declared: &Declared, name: &str) -> Self {
         let plain = [
             Type::Boolean,
             Type::Date,
@@ -465,10 +478,7 @@ impl Readings {
             Type::Decimal,
             Type::String,
         ];
-        let (mut dates, mut numbers) = (
-            Vec::new(),
-            Numbers::new(&declared.numbers, declared.every_number),
-        );
+        let (mut dates, mut numbers) = (Vec::new(), Numbers::new(&declared.numbers, name));
         // A SQLite binding has no setting for a format.
         if adapter == Adapter::Sqlite {
             numbers.formats.clear();

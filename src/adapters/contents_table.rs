@@ -220,7 +220,7 @@ impl Table {
                 self.index.insert(name.to_owned(), at);
                 self.columns.push(Column {
                     name: name.to_owned(),
-                    readings: Readings::new(self.adapter, declared),
+                    readings: Readings::new(self.adapter, declared, name),
                     distinct: Distinct::default(),
                     samples: Vec::new(),
                     last_file: 0,
@@ -379,7 +379,7 @@ impl Table {
                         column.name
                     ),
                     remediation: format!(
-                        "Ask whoever sent the file which is right, and say so in the binding: number_format {} for thousands or {} for decimals.",
+                        "Ask whoever sent the file which is right, and say so in the binding for the field that reads this column: its number_format is {} for thousands or {} for decimals.",
                         comma.thousands, comma.decimals
                     ),
                     places: comma.places.to_vec(),
