@@ -362,6 +362,17 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
     assert.deepEqual(column(out, 'why'), ['damaged', 'late', 'damaged']);
   });
 
+  test('an unrelated detail relationship leaves the selected parents intact', async () => {
+    const refund = lines.details(refunds, {on: {line: lines.id}});
+    const review = rsp.output('review', {oneRowPer: refund, columns: {id: refund.id}});
+    const byReason = reasons.details(refunds, {on: {reason: reasons.code}});
+    const totals = rsp.output('totals', {oneRowPer: reasons, columns: {amount: byReason.amount.sum()}});
+    const before = await collect(rsp.recipe('refunds', review), some('lines', 'refunds'));
+    const after = await collect(rsp.recipe('refunds', [review, totals]), some('lines', 'refunds', 'reasons'));
+    assert.deepEqual(after.review, before.review);
+    assert.deepEqual(column(after.review, '_status'), ['matched', 'matched', 'matched']);
+  });
+
   test('eligible and filter', async () => {
     const price = priced();
     const {out} = await collect(oneOutput(lines, {id: lines.id, price: price.price}, {

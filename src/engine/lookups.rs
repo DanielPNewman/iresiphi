@@ -879,25 +879,17 @@ fn why_unmatched(sides: &Sides<'_>, l: usize, equal: u32) -> String {
     }
 }
 
-/// Parent lines of each detail record, for every one-to-many relationship into the
-/// detail source.
-pub(super) fn detail_parents<'a>(
-    records: Records<'a>,
+/// Reverse this relationship's matches so each detail can find its parents.
+pub(super) fn detail_parents(
+    records: Records<'_>,
     matches: &Matches,
-    detail: &str,
-) -> Vec<(&'a Relationship, MatchLists)> {
-    let details = records.sources[detail].len();
-    let relationships = records.recipe.relationships.iter();
-    relationships
-        .filter(|r| r.to == detail && r.cardinality == Cardinality::OneToMany)
-        .map(|rel| {
-            let found = matches.candidates[&rel.id].iter().enumerate();
-            let pairs = found.flat_map(|(parent, children)| {
-                children.iter().map(move |&child| (child, parent as u32))
-            });
-            (rel, MatchLists::from_pairs(details, pairs.collect()))
-        })
-        .collect()
+    rel: &Relationship,
+) -> MatchLists {
+    let details = records.sources[&rel.to].len();
+    let found = matches.candidates[&rel.id].iter().enumerate();
+    let pairs = found
+        .flat_map(|(parent, children)| children.iter().map(move |&child| (child, parent as u32)));
+    MatchLists::from_pairs(details, pairs.collect())
 }
 
 /// Collect any agreeing-duplicate outcomes on upstream dotted-key hops of `rel`

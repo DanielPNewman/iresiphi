@@ -1219,7 +1219,8 @@ function rowOutput(id: string, {source: anchor, path, scope}: Place, columns: Ma
   }
   relationshipsOf(uses);
   const complete = [...new Set(uses.filter(step => step.complete && step.origin === anchor).map(step => step.id))].sort();
-  const declared = stated({id, anchor: anchor.id, eligibility, filter: kept, detail: !!scope.through, complete, allocations, graduated});
+  const declared = stated({id, anchor: anchor.id, eligibility, filter: kept,
+    detail: !!scope.through, detail_relationship: scope.through?.id, complete, allocations, graduated});
   return {id, columns, declared: {...declared, columns: plain}, anchor, uses};
 }
 

@@ -562,6 +562,34 @@ class Running(unittest.TestCase):
                       lines=LINES, refunds=REFUNDS, reasons=REASONS)["out"]
         self.assertEqual(column(out, "why"), ["damaged", "late", "damaged"])
 
+    def test_detail_parent_is_independent_of_other_outputs(self):
+        refund = lines.details(refunds, on={"line": lines.id})
+        review = rsp.output("refund_review", one_row_per=refund,
+                            columns={"id": refund.id, "amount": refund.amount})
+        total = rsp.output("total", one_row_per=[], columns={
+            "matched": review.amount.sum(where=rsp.status(review) == "matched")})
+        by_reason = reasons.details(refunds, on={"reason": reasons.code})
+        reason_total = rsp.output("by_reason", one_row_per=reasons,
+                                  columns={"total": by_reason.amount.sum()})
+        with tempfile.TemporaryDirectory() as folder:
+            bindings = {}
+            for name, csv in {"lines": LINES, "refunds": REFUNDS + "r4,9,d,10.00\n",
+                              "reasons": REASONS}.items():
+                path = Path(folder) / f"{name}.csv"
+                path.write_text(csv)
+                bindings[name] = rsp.csv(path)
+
+            def run(outputs, names):
+                with rsp.run(rsp.recipe("refunds", outputs), {n: bindings[n] for n in names}) as result:
+                    return (list(result.rows("refund_review")), list(result.rows("total")),
+                            [d for d in result.diagnostics if d["code"] == "ORPHAN_DETAIL"])
+
+            rows, totals, warnings = run([review, total], ["lines", "refunds"])
+            self.assertEqual(column(rows, "_status"), ["matched", "matched", "matched", "unmatched"])
+            self.assertEqual(totals[0]["matched"], D("7.50"))
+            self.assertEqual(len(warnings), 1)
+            self.assertEqual(run([review, total, reason_total], bindings), (rows, totals, warnings))
+
     def test_eligible_and_filter(self):
         price = priced()
         out = collect(one_output(

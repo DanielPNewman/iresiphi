@@ -700,6 +700,10 @@ pub struct Output {
     pub group_by: Vec<String>,
     #[serde(default)]
     pub detail: bool,
+    /// The relationship that gives detail rows their parent. Older documents may
+    /// omit it when only one one-to-many relationship reaches the anchor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_relationship: Option<String>,
     #[serde(default)]
     pub aggregates: Vec<GroupAggregate>,
     /// Columns of a grouped output calculated after grouping, from its group
@@ -782,6 +786,21 @@ names! {
 }
 
 impl Output {
+    pub(crate) fn detail_relationships<'r>(
+        &'r self,
+        recipe: &'r Recipe,
+    ) -> impl Iterator<Item = &'r Relationship> {
+        recipe.relationships.iter().filter(|rel| {
+            self.detail
+                && rel.to == self.anchor
+                && rel.cardinality == Cardinality::OneToMany
+                && self
+                    .detail_relationship
+                    .as_ref()
+                    .is_none_or(|id| *id == rel.id)
+        })
+    }
+
     /// The outputs whose rows this one reads: its anchor, when that is an output,
     /// then each output it stacks.
     pub(crate) fn read_outputs<'r>(

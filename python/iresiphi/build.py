@@ -448,7 +448,8 @@ def column(name, expr):
 
 
 def output(id, anchor, columns, eligibility=None, filter=None, detail=False,
-           group_by=(), aggregates=(), complete=(), allocations=(), computed=(), stack=(), *, windows=(), graduated=()):
+           group_by=(), aggregates=(), complete=(), allocations=(), computed=(), stack=(), *, windows=(), graduated=(),
+           detail_relationship=None):
     declared = {"id": id, "anchor": anchor, "columns": _list(columns)}
     if eligibility is not None:
         declared["eligibility"] = eligibility
@@ -456,6 +457,8 @@ def output(id, anchor, columns, eligibility=None, filter=None, detail=False,
         declared["filter"] = filter
     if detail:
         declared["detail"] = True
+    if detail_relationship is not None:
+        declared["detail_relationship"] = detail_relationship
     if group_by:
         declared["group_by"] = _list(group_by)
     if aggregates:

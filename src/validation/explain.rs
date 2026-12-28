@@ -255,6 +255,10 @@ fn output_nodes(r: &Recipe, out: &Output, dependencies: &Dependencies, nodes: &m
         "detail": out.detail,
         "output_order": "unspecified",
     });
+    let mut parents = out.detail_relationships(r);
+    if let (Some(rel), None) = (parents.next(), parents.next()) {
+        node["detail_relationship"] = json!(rel.id);
+    }
     if population_output(r, out) {
         node["anchor"] = json!(format!("population:{}", out.anchor));
         node["population"] = json!(format!("population:{}", out.anchor));
