@@ -1,7 +1,7 @@
 //! Public contract tests for the local JSON and CSV source adapters.
 use iresiphi::{
     ExecutionContext,
-    adapters::read_sources,
+    adapters::{read_sources, read_sources_observed},
     model::*,
     validation::{DataChecks, validate_bound},
 };
@@ -1500,6 +1500,345 @@ fn columnar_files_keep_exact_values_and_match_csv() {
 }
 
 #[test]
+fn columnar_dates_end_where_the_calendar_of_other_files_does() {
+    use arrow_array::{ArrayRef, Date32Array, RecordBatch, StringArray};
+    use arrow_ipc::writer::StreamWriter;
+    use parquet::arrow::ArrowWriter;
+    use std::sync::Arc;
+    let native = |days: i32| Arc::new(Date32Array::from(vec![days])) as ArrayRef;
+    let text = |day: &str| Arc::new(StringArray::from(vec![day.to_owned()])) as ArrayRef;
+    let cases = [
+        (native(-719_162), Some("0001-01-01")),
+        (native(-719_163), None),
+        (native(2_932_896), Some("9999-12-31")),
+        (native(2_932_897), None),
+        (text("0001-01-01"), Some("0001-01-01")),
+        (text("0000-12-31"), None),
+        (text("9999-12-31"), Some("9999-12-31")),
+        (text("10000-01-01"), None),
+    ];
+    let day = json!({"path": "day", "data_type": {"kind": "date"}});
+    for (column, expected) in cases {
+        let id = Arc::new(StringArray::from(vec!["a"])) as ArrayRef;
+        let batch = RecordBatch::try_from_iter([("id", id), ("day", column)]).unwrap();
+        let mut parquet = Vec::new();
+        let mut writer = ArrowWriter::try_new(&mut parquet, batch.schema(), None).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        let mut arrow = Vec::new();
+        let mut writer = StreamWriter::try_new(&mut arrow, &batch.schema()).unwrap();
+        writer.write(&batch).unwrap();
+        writer.finish().unwrap();
+        for (adapter, bytes) in [("parquet", &parquet), ("arrow", &arrow)] {
+            let one = One::new(
+                adapter,
+                bytes,
+                None,
+                json!({"id": string("id"), "day": day}),
+            );
+            match expected {
+                Some(value) => {
+                    let value = Value::Date {
+                        value: value.into(),
+                    };
+                    assert_eq!(one.read().unwrap()[0].fields.get("day"), Some(&value));
+                }
+                None => assert_eq!(one.code(), "INVALID_VALUE", "{adapter} {batch:?}"),
+            }
+        }
+    }
+}
+
+/// A Parquet file of old timestamps, each a day before or after 1970 and nanoseconds in it.
+/// The column `other` always has one that does not fit in 64 bits. The file says that they are
+/// read in `unit`. Without one it says nothing, and also has groups without columns, one with the name of a column, which
+/// the schema of Arrow leaves out.
+fn int96_file(times: &[Option<(i32, u64)>], unit: Option<arrow_schema::TimeUnit>) -> Vec<u8> {
+    int96_file_with(times, unit, Default::default())
+}
+
+fn int96_file_with(
+    times: &[Option<(i32, u64)>],
+    unit: Option<arrow_schema::TimeUnit>,
+    mut properties: parquet::file::properties::WriterPropertiesBuilder,
+) -> Vec<u8> {
+    use arrow_schema::{DataType, Field, Schema};
+    use parquet::data_type::{ByteArray, ByteArrayType, Int96, Int96Type};
+    use parquet::file::metadata::KeyValue;
+    use parquet::{file::writer::SerializedFileWriter, schema::parser::parse_message_type};
+    let int96 = |(day, nanos): (i32, u64)| {
+        let mut value = Int96::new();
+        let day = (day + 2_440_588) as u32;
+        value.set_data(nanos as u32, (nanos >> 32) as u32, day);
+        value
+    };
+    let empty = unit.map_or("optional group empty {} optional group at {}", |_| "");
+    let columns = "required binary id (UTF8); optional int96 at; required int96 other;";
+    let schema = parse_message_type(&format!("message m {{ {empty} {columns} }}")).unwrap();
+    if let Some(unit) = unit {
+        let time = DataType::Timestamp(unit, None);
+        let read_as = Schema::new(vec![
+            Field::new("id", DataType::Utf8, false),
+            Field::new("at", time.clone(), true),
+            Field::new("other", time, false),
+        ]);
+        let encoded = parquet::arrow::encode_arrow_schema(&read_as);
+        let hint = KeyValue::new(parquet::arrow::ARROW_SCHEMA_META_KEY.into(), encoded);
+        properties = properties.set_key_value_metadata(Some(vec![hint]));
+    }
+    let (schema, properties) = (schema.into(), properties.build().into());
+    let mut file = Vec::new();
+    let mut writer = SerializedFileWriter::new(&mut file, schema, properties).unwrap();
+    // Two row groups, the second with all records, so that a later one is looked at too.
+    for times in [&times[..1], times] {
+        let ids =
+            (0..times.len()).map(|n| ByteArray::from(format!("{}-{n}", times.len()).as_str()));
+        let levels: Vec<i16> = times.iter().map(|time| i16::from(time.is_some())).collect();
+        let values: Vec<_> = times.iter().flatten().copied().map(int96).collect();
+        let others = vec![int96((2_932_896, 0)); times.len()];
+        let mut group = writer.next_row_group().unwrap();
+        let mut column = group.next_column().unwrap().unwrap();
+        let ids: Vec<_> = ids.collect();
+        column
+            .typed::<ByteArrayType>()
+            .write_batch(&ids, None, None)
+            .unwrap();
+        column.close().unwrap();
+        for (values, levels) in [(&values, Some(levels.as_slice())), (&others, None)] {
+            let mut column = group.next_column().unwrap().unwrap();
+            let typed = column.typed::<Int96Type>();
+            typed.write_batch(values, levels, None).unwrap();
+            column.close().unwrap();
+        }
+        group.close().unwrap();
+    }
+    writer.close().unwrap();
+    file
+}
+
+#[test]
+fn an_old_parquet_timestamp_is_exact_or_refused() {
+    const DAY: u64 = 86_400_000_000_000;
+    let fields = |column: &str| {
+        let at = json!({"path": column, "data_type": {"kind": "timestamp"}, "nullable": true});
+        json!({"id": string("id"), "at": at})
+    };
+    let one = |file: &[u8], column: &str| {
+        One::new("parquet", file, None, fields(column)).setting("timezone", json!("UTC"))
+    };
+    let (first, last) = ((-106_752, 763_145_224_192), (106_751, 85_636_854_775_807));
+    let file = int96_file(
+        &[None, Some(first), Some((20_000, DAY - 1)), Some(last)],
+        None,
+    );
+    let rows = one(&file, "at").read().unwrap();
+    let times: Vec<_> = rows.iter().map(|row| row.fields["at"].clone()).collect();
+    let time = |value: &str| Value::Timestamp {
+        value: value.into(),
+    };
+    let expected = [
+        time("1677-09-21T00:12:43.145224192Z"),
+        time("2024-10-04T23:59:59.999999999Z"),
+        time("2262-04-11T23:47:16.854775807Z"),
+    ];
+    assert_eq!(times[2..], expected);
+    let inspected = one(&file, "at");
+    let contents = iresiphi::inspect(&inspected.bindings["lines"], &[], &inspected.policy);
+    assert_eq!(
+        contents.unwrap_err().code,
+        "INVALID_TIMESTAMP",
+        "the column other"
+    );
+
+    // A nanosecond before and after those, and the day that many programs write for no end.
+    let outside = [(first.0, first.1 - 1), (last.0, last.1 + 1), (2_932_896, 0)];
+    for outside in outside {
+        let file = int96_file(&[None, Some((0, 0)), Some(outside)], None);
+        let error = one(&file, "at").read().unwrap_err();
+        assert_eq!(error.code, "INVALID_TIMESTAMP", "{outside:?}");
+        // The first row group has one record, and a missing value counts as one too.
+        assert!(
+            error.message.contains("record 4, column at has"),
+            "{error:?}"
+        );
+    }
+    assert_eq!(one(&file, "other").code(), "INVALID_TIMESTAMP");
+
+    // What the reader adds up is a signed number, and one of a larger unit has more room.
+    let file = int96_file(&[None, Some((-106_752, u64::MAX))], None);
+    assert_eq!(one(&file, "at").code(), "INVALID_TIMESTAMP");
+    use arrow_schema::TimeUnit::{Microsecond, Millisecond, Second};
+    for unit in [Second, Millisecond, Microsecond] {
+        let file = int96_file(&[None, Some((2_932_896, 0))], Some(unit));
+        let rows = one(&file, "at").read().unwrap();
+        assert_eq!(rows[2].fields["at"], time("9999-12-31T00:00:00Z"));
+    }
+    // Each part is taken to the unit by itself, so this is one microsecond too early.
+    let early = Some((-106_751_992, 71_945_224_191_999));
+    let error = one(&int96_file(&[None, early], Some(Microsecond)), "at").read();
+    let error = error.unwrap_err();
+    assert_eq!(error.code, "INVALID_TIMESTAMP");
+    assert!(
+        error.message.contains("a 64-bit count of the unit"),
+        "{error:?}"
+    );
+}
+
+/// The Parquet `file` with the numbers of records that its metadata gives for each row group
+/// changed to `counts`.
+fn with_record_counts(file: &[u8], counts: &[i64]) -> Vec<u8> {
+    use parquet::file::metadata::{ParquetMetaDataReader, ParquetMetaDataWriter};
+    let bytes = bytes::Bytes::copy_from_slice(file);
+    let metadata = ParquetMetaDataReader::new().parse_and_finish(&bytes);
+    let metadata = metadata.unwrap();
+    let groups = metadata
+        .row_groups()
+        .iter()
+        .zip(counts)
+        .map(|(group, count)| {
+            let group = group.clone().into_builder().set_num_rows(*count);
+            group.build().unwrap()
+        });
+    let groups = groups.collect();
+    let metadata = metadata.into_builder().set_row_groups(groups).build();
+    let footer = file[file.len() - 8..][..4].try_into().unwrap();
+    let data = file.len() - 8 - u32::from_le_bytes(footer) as usize;
+    let mut changed = file[..data].to_vec();
+    let writer = ParquetMetaDataWriter::new(&mut changed, &metadata);
+    writer.finish().unwrap();
+    changed
+}
+
+#[test]
+fn old_parquet_timestamps_are_read_past_a_wrong_number_of_records() {
+    let fields = json!({"id": string("id"),
+        "at": {"path": "at", "data_type": {"kind": "timestamp"}, "nullable": true}});
+    let one = |file: &[u8]| {
+        One::new("parquet", file, None, fields.clone()).setting("timezone", json!("UTC"))
+    };
+    let mut times = vec![Some((0, 0)); 5];
+    times[1] = None;
+    let good = int96_file(&times, None);
+    times[3] = Some((2_932_896, 0));
+    let bad = int96_file(&times, None);
+    // The groups have 1 record and 5.
+    for counts in [[1, 5], [3, 5], [0, 5], [1, 2], [1, 0], [1, 9]] {
+        let read = one(&with_record_counts(&good, &counts)).read();
+        assert_eq!(read.unwrap().len(), 6, "{counts:?}");
+        let error = one(&with_record_counts(&bad, &counts)).read().unwrap_err();
+        assert!(
+            error.message.contains("record 5, column at has"),
+            "{counts:?} {error:?}"
+        );
+    }
+}
+
+/// The Parquet `file` with no values in the first page of each column of the second row group,
+/// which has two there, so that a reader goes on with the next page.
+fn with_empty_pages(mut file: Vec<u8>, pages: usize) -> Vec<u8> {
+    use parquet::file::metadata::{PageIndexPolicy, ParquetMetaDataReader};
+    let bytes = bytes::Bytes::copy_from_slice(&file);
+    let metadata = ParquetMetaDataReader::new()
+        .with_page_index_policy(PageIndexPolicy::Required)
+        .parse_and_finish(&bytes)
+        .unwrap();
+    let index = metadata
+        .offset_index()
+        .expect("the writer keeps an offset index");
+    for column in &index[1] {
+        for location in column.page_locations().iter().take(pages) {
+            // The header has the kind of the page, its two sizes, and then the number of values.
+            let mut at = location.offset as usize;
+            assert_eq!(file[at..at + 2], [0x15, 0]);
+            at += 2;
+            for _size in 0..2 {
+                at += 1;
+                while file[at] >= 0x80 {
+                    at += 1;
+                }
+                at += 1;
+            }
+            assert_eq!(file[at..at + 3], [0x2c, 0x15, 4]);
+            file[at + 2] = 0;
+        }
+    }
+    file
+}
+
+#[test]
+fn old_parquet_timestamps_are_read_past_a_page_without_values() {
+    let properties = || {
+        let properties = parquet::file::properties::WriterProperties::builder();
+        let properties = properties.set_dictionary_enabled(false);
+        let properties = properties.set_write_batch_size(1);
+        properties.set_data_page_row_count_limit(2)
+    };
+    let fields = json!({"id": string("id"),
+        "at": {"path": "at", "data_type": {"kind": "timestamp"}, "nullable": true}});
+    let read = |times: &[Option<(i32, u64)>]| {
+        let file = with_empty_pages(int96_file_with(times, None, properties()), 1);
+        let one = One::new("parquet", &file, None, fields.clone());
+        one.setting("timezone", json!("UTC")).read()
+    };
+    let mut times = vec![Some((0, 0)); 7];
+    times[4] = None;
+    // The groups have 1 record and 7, of which the first two are in the page.
+    assert_eq!(read(&times).unwrap().len(), 6);
+    times[5] = Some((2_932_896, 0));
+    let error = read(&times).unwrap_err();
+    assert!(
+        error.message.contains("record 5, column at has"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn old_parquet_timestamps_are_read_past_two_pages_without_values_at_the_end() {
+    let properties = || {
+        let properties = parquet::file::properties::WriterProperties::builder();
+        let properties = properties.set_dictionary_enabled(false);
+        let properties = properties.set_write_batch_size(1);
+        properties.set_data_page_row_count_limit(2)
+    };
+    let fields = json!({"id": string("id"),
+        "at": {"path": "at", "data_type": {"kind": "timestamp"}, "nullable": true}});
+    // The last row group has 7 records in pages of 2. Its first two pages are blanked, so the
+    // records in them are gone, and the 3 left are read after them: 1 + 3 records in all.
+    let times = vec![Some((0, 0)); 7];
+    let mut bad = times.clone();
+    bad[6] = Some((2_932_896, 0));
+    let read = |times: &[Option<(i32, u64)>]| {
+        let file = with_empty_pages(int96_file_with(times, None, properties()), 2);
+        let one = One::new("parquet", &file, None, fields.clone());
+        let mut one = one.setting("timezone", json!("UTC"));
+        one.policy.limits.batch_rows = 2;
+        one.read()
+    };
+    assert_eq!(read(&times).unwrap().len(), 4);
+    let error = read(&bad).unwrap_err();
+    assert_eq!(error.code, "INVALID_TIMESTAMP", "{error:?}");
+}
+
+#[test]
+fn an_old_parquet_timestamp_is_looked_at_when_its_record_is_read() {
+    let mut times = vec![Some((0, 0)); 3_000];
+    times[2_000] = Some((2_932_896, 0));
+    let file = int96_file(&times, None);
+    let fields = json!({"id": string("id"),
+        "at": {"path": "at", "data_type": {"kind": "timestamp"}}});
+    let mut one = One::new("parquet", &file, None, fields).setting("timezone", json!("UTC"));
+    let error = one.read().unwrap_err();
+    assert_eq!(error.code, "INVALID_TIMESTAMP");
+    assert!(
+        error.message.contains("record 2002, column at has"),
+        "{error:?}"
+    );
+    // Only as much of the column is looked at as is read.
+    one.policy.limits.lookup_rows = 1_500;
+    assert_eq!(one.code(), "RESOURCE_LIMIT");
+}
+
+#[test]
 fn arrow_reads_negative_decimal_scale_and_checks_ipc_lengths() {
     use arrow_array::{Decimal128Array, RecordBatch, StringArray};
     use arrow_ipc::writer::StreamWriter;
@@ -1532,4 +1871,85 @@ fn arrow_reads_negative_decimal_scale_and_checks_ipc_lengths() {
 
     let corrupt = One::new("arrow", &stream[..stream.len() - 10], None, projection);
     assert_eq!(corrupt.code(), "INVALID_ARROW");
+}
+
+// ---------------------------------------------------------------- Byte order marks
+
+const MARK: &str = "\u{feff}";
+
+/// The mark is no part of the text, but it is one of the bytes that were read.
+#[test]
+fn json_is_read_without_its_byte_order_mark_and_fingerprinted_with_it() {
+    let document = format!(r#"{MARK}[{{"id":"1"}},{{"id":"2"}}]"#);
+    let lines = format!("{MARK}{{\"id\":\"1\"}}\r\n{{\"id\":\"2\"}}\r\n");
+    let fields = json!({"id":string("/id")});
+    let held = |text: &str| {
+        let mut one = One::new("json", b"", Some(""), fields.clone());
+        let document = Document::new(text.as_bytes().to_vec());
+        one.bindings.get_mut("lines").unwrap().path = SourceFile::from(document).into();
+        one
+    };
+    for (one, text) in [
+        (
+            One::new("json", document.as_bytes(), Some(""), fields.clone()),
+            &document,
+        ),
+        (held(&document), &document),
+        (
+            One::new("ndjson", lines.as_bytes(), None, fields.clone()),
+            &lines,
+        ),
+    ] {
+        assert_eq!(validate_schema(&one).unwrap(), 1);
+        let (rows, reads) =
+            read_sources_observed(&one.recipe, &one.bindings, &one.policy, &go()).unwrap();
+        let ids: Vec<_> = rows["lines"].iter().map(|row| &row.fields["id"]).collect();
+        assert_eq!(ids, [&s("1"), &s("2")]);
+        let read = &reads["lines"];
+        assert_eq!(read.bytes_read, text.len());
+        assert_eq!(
+            read.fingerprint,
+            iresiphi::validation::hex(&Sha256::digest(text.as_bytes()))
+        );
+    }
+}
+
+#[test]
+fn sources_that_share_a_nested_document_read_it_without_its_byte_order_mark() {
+    let mut one = nested_lines(format!(r#"{MARK}[{{"lines":[{{"id":"1"}}]}}]"#).as_bytes());
+    let parents = source(
+        "parents",
+        Some(""),
+        json!({"id":string("/lines/0/id")}),
+        &["id"],
+    );
+    one.recipe
+        .sources
+        .push(serde_json::from_value(parents).unwrap());
+    let binding = one.bindings["lines"].clone();
+    one.bindings.insert("parents".into(), binding);
+    assert_eq!(validate_schema(&one).unwrap(), 2);
+    let rows = read_sources(&one.recipe, &one.bindings, &one.policy, &go()).unwrap();
+    assert_eq!(rows["lines"][0].fields["id"], s("1"));
+    assert_eq!(rows["parents"][0].fields["id"], s("1"));
+}
+
+#[test]
+fn only_one_byte_order_mark_at_the_start_of_a_json_file_is_left_out() {
+    let row = r#"{"id":"1"}"#;
+    for (adapter, array, text) in [
+        ("json", Some(""), format!("{MARK}{MARK}[{row}]")),
+        ("json", Some(""), format!(" {MARK}[{row}]")),
+        ("json", Some(""), MARK.to_owned()),
+        ("ndjson", None, format!("{MARK}{MARK}{row}")),
+        ("ndjson", None, format!("{row}\n{MARK}{row}")),
+        ("ndjson", None, format!("{MARK}\n{row}")),
+    ] {
+        let one = One::new(adapter, text.as_bytes(), array, json!({"id":string("/id")}));
+        assert_eq!(one.code(), "INVALID_JSON", "{text:?}");
+        assert_eq!(validate_schema(&one).unwrap_err().code, "INVALID_JSON");
+    }
+    // An NDJSON file with nothing else has no records.
+    let empty = One::new("ndjson", MARK.as_bytes(), None, json!({"id":string("/id")}));
+    assert!(empty.read().unwrap().is_empty());
 }

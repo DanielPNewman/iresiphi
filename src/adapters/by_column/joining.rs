@@ -5,11 +5,13 @@ use super::takes::boxed;
 use super::{Done, Layout, Outcomes, ReadOf, Reading, lock};
 use crate::adapters::{
     FileRead, SourceRead,
-    bindings::{adapter_capabilities, declared_format, in_file},
+    bindings::{adapter_capabilities, check_supplied, declared_format, in_file},
     budgets::limit,
     leave_out::LEAVE_OUT,
     loading::{Load, Outcome},
-    micros, tag_source,
+    micros,
+    schemas::UnreadNames,
+    tag_source,
     values::projected_names,
 };
 use crate::columns::{
@@ -70,6 +72,7 @@ impl<'a, 'r> Reading<'a, 'r> {
                 Some(*start - rows as u32)
             });
             let starts: Arc<Vec<u32>> = Arc::new(starts.collect());
+            let absent = self.absent(at, count, &columns);
             let columns = columns.into_iter().enumerate();
             let columns = columns.map(|(field, parts)| Unjoined::Column(field, parts));
             let all = std::iter::once(Unjoined::Places(places)).chain(columns);
@@ -104,7 +107,7 @@ impl<'a, 'r> Reading<'a, 'r> {
                         let table = Some((&table, starts[file] as usize));
                         self.fail(at, table, (file, failure), &files, done);
                     }
-                    None => self.check(crew, at, Arc::new(table), files, done),
+                    None => self.check(crew, at, (Arc::new(table), absent), files, done),
                 }
             });
         }
@@ -230,8 +233,23 @@ impl<'a, 'r> Reading<'a, 'r> {
         references.collect()
     }
 
+    /// The first nullable field that none of the `count` records of JSON source `at` had.
+    fn absent(&self, at: usize, count: usize, columns: &[Vec<Filling>]) -> Option<Error> {
+        let (source, binding) = self.group.sources[at];
+        if count == 0 || !self.group.adapter.reads_json() {
+            return None;
+        }
+        let supplied = |field: usize| columns[field].iter().any(|filling| filling.supplied);
+        check_supplied(source, binding, supplied).err()
+    }
+
     /// What the run keeps of a source that is read and checked.
-    pub(super) fn load(&self, at: usize, table: Arc<Table>, files: &[ReadOf]) -> Result<Load> {
+    pub(super) fn load(
+        &self,
+        at: usize,
+        (table, absent): (Arc<Table>, Option<Error>),
+        files: &[ReadOf],
+    ) -> Result<Load> {
         let (source, binding) = self.group.sources[at];
         let mut rows = vec![0; files.len()];
         table.places().count_files(&mut rows);
@@ -267,6 +285,22 @@ impl<'a, 'r> Reading<'a, 'r> {
                 serde_json::json!({"file": number, "etag": version["etag"], "version": version["version"]})
             })
         }).collect();
+        let mut columns = files
+            .iter()
+            .filter_map(|file| {
+                file.workbook
+                    .as_ref()
+                    .map(|workbook| &workbook.unread_columns)
+                    .or_else(|| file.unread_columns.get(at))
+            })
+            .peekable();
+        let unread_columns = columns.peek().is_some().then(|| {
+            let mut names = UnreadNames::default();
+            for columns in columns {
+                names.merge(columns);
+            }
+            names.report(self.reader.policy.diagnostic_values)
+        });
         let read = SourceRead {
             adapter: binding.adapter,
             capabilities: adapter_capabilities(binding.adapter, document),
@@ -276,6 +310,7 @@ impl<'a, 'r> Reading<'a, 'r> {
             bytes_read: reads.iter().map(|file| file.bytes_read).sum(),
             shared_read: self.reader.shared_with(source, binding, document),
             rows: files[0].counts.get(at).copied().unwrap_or(table.len()),
+            unread_columns,
             left_out: says.then(|| left_out.iter().sum()),
             files: if reads.len() > 1 { reads } else { Vec::new() },
             scanned_rows: None,
@@ -285,6 +320,7 @@ impl<'a, 'r> Reading<'a, 'r> {
             remote: (!objects.is_empty()).then(|| serde_json::json!({"objects": objects})),
         };
         Ok(Load {
+            absent,
             rows: HeldRows::Columns(ColumnRows::new(table)),
             read,
             late: files.iter().map(|file| file.fingerprint.clone()).collect(),

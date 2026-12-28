@@ -53,3 +53,5 @@ The example adds an undated receipt and a March receipt and checks that both sta
 ## Native semantic-view comparison
 
 Run the fixture with `--compare-semantic-view` in addition to the native options. It verifies four sales groups from a native semantic view and compares all six customer/month rows with Iresiphi after explicitly building the eligible population and allocating targets in Snowflake SQL. The fixture divides evenly at two decimal places. See the [research note](research/snowflake-semantic-views.md) for what the live run covers.
+
+Snowflake filters run locally even when `explain` reports eligibility pushdown.

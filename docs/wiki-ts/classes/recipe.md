@@ -148,7 +148,7 @@ recipe.validate(
 
 #### Returns
 
-Structured validation report object with `valid: boolean` and `checks`.
+Structured validation report object with `valid: boolean` and `checks`, and `warnings` when something is allowed and probably not meant, such as comparing a status with a word that the rows never have.
 
 #### Example
 

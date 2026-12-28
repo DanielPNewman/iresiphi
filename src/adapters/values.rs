@@ -342,11 +342,7 @@ pub(super) fn value_from_text(
                 let value = format.read(text).ok_or_else(bad)?.into();
                 return Ok(Value::Date { value });
             }
-            if text.len() != 10 || text.as_bytes()[4] != b'-' || text.as_bytes()[7] != b'-' {
-                return Err(bad());
-            }
-            let date = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| bad())?;
-            if date.format("%Y-%m-%d").to_string() != text {
+            if crate::columns::Day::parse(text.as_bytes()).is_none() {
                 return Err(bad());
             }
             Value::Date { value: text.into() }

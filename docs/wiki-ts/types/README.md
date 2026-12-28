@@ -52,7 +52,7 @@ export type RecordData = {[key: string]: unknown};
 ### `Binding` and `Bindings`
 
 ```ts
-export type InMemory = {memory: Uint8Array; listed?: boolean} | {refused: string};
+export type InMemory = {memory: Uint8Array; listed?: boolean} | {refused: string; remediation?: string};
 
 export type JsonInput = string | Uint8Array | null | boolean | number | bigint | object;
 
@@ -133,6 +133,7 @@ export interface NumberFormat {
   decimal?: '.' | ',';
   symbol?: string;
   negative?: 'minus' | 'brackets' | 'trailing_minus';
+  percent?: 'fraction';
 }
 
 export interface Formats {
@@ -259,4 +260,4 @@ Use these types when inspecting a saved `.iresiphi` JSON file or constructing a 
 | `RelationshipDeclaration` | Relationship ID, `from`, `to`, `from_keys`, `to_keys`, `cardinality`, `validity`, `strict`, `period`, `range_keys`. |
 | `PopulationDeclaration` | Population ID, `recipients`, optional `filter`, and `period` (`field`, `calendar: Calendar`, `values` or `from`, optional `boundaries`). |
 | `AllocationDeclaration` | Allocation `name`, `quantity`, `partition`, `via`, `weight`, `scale`, `residual`, `recipient_filter`, `null_weight`, `unallocated`. |
-| `OutputDeclaration` | Output `id`, `anchor`, `columns`, `eligibility`, `filter`, `detail`, `group_by`, `aggregates`, `computed`, `complete`, `allocations`, `stack`, `windows`, `graduated`. |
+| `OutputDeclaration` | Output `id`, `anchor`, `columns`, `eligibility`, `filter`, `detail`, `detail_relationship`, `group_by`, `aggregates`, `computed`, `complete`, `allocations`, `stack`, `windows`, `graduated`. |

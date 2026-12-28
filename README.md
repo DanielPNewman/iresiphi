@@ -310,7 +310,7 @@ Both programs build the same recipe, with the same hash. `recipe.save("form.ires
 
 A recipe holds no paths. You name the files when you run it, by the name each source has in the recipe: `rsp.json(path)`, `rsp.ndjson(path)`, `rsp.csv(path)`, `rsp.xlsx(path, sheet="Review")` or `rsp.sqlite(path, table="orders")`. In TypeScript, the options go in an object: `rsp.xlsx(path, {sheet: 'Review'})`. `rsp.json` also takes [JSON held in memory](docs/authoring.md#json-from-an-api), as in the example.
 
-Parquet (`rsp.parquet(path)`), Arrow IPC (`rsp.arrow(path)`), Python dataframes (`rsp.arrow_table(frame)`), PostgreSQL over TCP or a local socket (`rsp.postgres(...)`), Snowflake tables ([`rsp.snowflake(...)`](docs/snowflake.md)) and files in cloud object storage are experimental. The release checks do not run them on the installed wheel. The [support matrix](docs/support.md#sources) gives each source's status, memory and access limits.
+Parquet (`rsp.parquet(path)`), Arrow IPC (`rsp.arrow(path)`), Python dataframes (`rsp.arrow_table(frame)`), PostgreSQL over TCP or a local socket (`rsp.postgres(...)`), Snowflake tables ([`rsp.snowflake(...)`](docs/snowflake.md)) and files in cloud object storage are experimental. The release checks do not run them on the installed wheel. The [support matrix](docs/support.md#sources) gives each source's status, memory and access limits. The PyPI wheels have no Snowflake connector.
 
 A run reads the files you name and no others. Give it a `destination` to write the results to a new directory instead of keeping them in memory. To restrict a service to certain directories, or to change the resource limits, pass a [policy](docs/wiki/builders/runtime-bindings-policy.md#policy).
 

@@ -127,6 +127,7 @@ iresiphi.build.output(
     *,
     windows: Sequence[dict] = (),
     graduated: Sequence[dict] = (),
+    detail_relationship: str | None = None,
 ) -> dict
 ```
 
@@ -138,6 +139,7 @@ iresiphi.build.output(
 - **`eligibility`** *(optional, default `None`)*: Boolean expression evaluated on the anchor source *before* joins to select the eligible anchor population. On PostgreSQL (and planned on Snowflake) bindings with `placement="prefer_source"` or `"require_source"`, eligibility filters can target the source. Totals and detail aggregates are refused in `eligibility` in every case (`UNSUPPORTED_OPERATION`). Not allowed on population-anchored outputs (use `population(..., filter=...)` instead).
 - **`filter`** *(optional, default `None`)*: Boolean post-lookup row filter expression.
 - **`detail`** *(optional, default `False`)*: If `True`, marks this output as a detail-grain table (preserving finer-grained records linked to parent records, checking `ORPHAN_DETAIL` / `DETAIL_MULTIPLE_PARENTS`). Not allowed on population-anchored outputs.
+- **`detail_relationship`** *(optional)* names the one-to-many relationship that supplies the parent of each detail row. Omit it when exactly one such relationship reaches the anchor.
 - **`group_by`** *(optional, default `()`)*: Sequence of column names (declared in `columns`) to group rows by. When non-empty, the output becomes a grouped summary table; combine with `aggregates`. Not allowed on population-anchored outputs.
 - **`aggregates`** *(optional, default `()`)*: Sequence of grouped-output measure dicts (`GroupAggregate`) computed over each `group_by` group. Each dict has:
   - `name` (`str`, *required*): Output measure column name. It may be the name of a line column that is not in `group_by`: `expr` and the measure's `filter` then read the line column, and the output's `filter` reads the measure.
@@ -146,6 +148,7 @@ iresiphi.build.output(
   - `expr` (`dict`, *required*): Expression evaluated at anchor (line) grain; may reference this output's own line columns (including `"_status"`) via `b.ref(output_id, col_name)`.
   - `filter` (`dict`, *optional*): Per-measure line predicate (excludes lines from this measure only without changing the group population).
   - `context` (`bool`, *optional*, default `False`): Named context reduction for `"min"`/`"max"` of a broadcast value; verifies every non-null value in the group is equal (`CONTEXT_NOT_CONSTANT` otherwise).
+  - `per_line` (`bool`, *optional*, default `False`): For `"sum"`, asserts that a lookup-based charge applies once for each input row.
   - `hidden` (`bool`, *optional*, default `False`): Only `computed` and the output's `filter` read the measure; it is not a result column. It still counts toward `_status`, null counts and evidence.
   See [Aggregates Reference](../expressions/aggregates.md#grouped-output-aggregates-groupaggregate) for details.
 - **`computed`** *(optional, default `()`)*: For grouped outputs only: sequence of [`column()`](#column) dicts calculated after grouping. Each `expr` reads this output's group keys, measures and `_status` as `b.ref(output_id, name)`. It reads no line value (`GRAIN_VIOLATION`) and no other computed column (`INVALID_GROUPING`). A null total gives a null result, and computed columns never change `_status`. The output's `filter` can read them.
@@ -369,3 +372,13 @@ with iresiphi.Recipe(doc) as compiled:
 ### See Also
 
 - [`Recipe`](../classes/recipe.md) · [`source`](sources-and-schema.md#source) · [`relationship`](relationships.md#relationship) · [`output`](#output) · [`population`](populations-and-allocation.md#population)
+
+### Column order
+
+A line keeps the declared columns in order. A summary starts with grouping keys
+in key order, then its visible values in declaration order, then `_status` and
+`_reason`. The authoring helpers add `column_order` only when the values would
+otherwise move. It lists each visible aggregate and calculated name exactly once.
+Saved recipes without it retain their hash and put aggregates before calculations.
+Rebuilding a mixed summary can therefore change its hash. CSV, Arrow and Parquet
+bundles follow the schema. Reading an existing bundle uses its stored order.

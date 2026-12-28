@@ -145,7 +145,8 @@ the order of the recipe and file by file, although they were read at the same ti
   and executes pushed eligibility filters and lookup key transfers.
   `columnar.rs` opens Parquet and Arrow IPC files and checks their columns, for
   `by_column/arrays.rs` and for `inspect`.
-  `columnar_ipc.rs` checks IPC message sizes before the Arrow reader allocates.
+  `columnar_ipc.rs` checks IPC message sizes before the Arrow reader allocates, and
+  `parquet_int96.rs` refuses old Parquet timestamps that the reader would get wrong.
   The optional `snowflake.rs` adapter reads an ordered table projection through a named connection profile (it does not currently execute pushed filters at the source).
   `ndjson.rs` turns lines into a JSON array for `inspect` and for errors, and `encodings.rs` turns the text of a
   CSV file into UTF-8.
@@ -238,6 +239,7 @@ the finished directory into place in one step.
 | `validation/bound.rs` | `validate` and `explain` with the files a recipe is bound to |
 | `validation/formula.rs`, `levels.rs` | Writing an expression for a person to read, and the level of a nested file each field is read from |
 | `validation/dependencies.rs` | Which declarations each output depends on, for `affected_outputs` and `explain` |
+| `validation/statuses.rs` | Warning about a comparison of `_status` with a word that the rows never have |
 | `validation/declarations.rs`, `values.rs`, `known_names.rs` | Finding a declaration by its ID, checking one value, and suggesting a name |
 | `cancel.rs` | Stopping a run when its caller asks |
 | `record.rs` | How one whole record is held in memory |
@@ -255,7 +257,7 @@ the finished directory into place in one step.
 | `adapters/xlsx_package.rs`, `xlsx_settings.rs`, `xlsx_place.rs`, `xlsx_values.rs` | Checking a workbook, its settings, which cells it reads, and their values |
 | `engine/reading.rs` | Calling `adapters::read_for_run`, recording access and parse timings, and checking data types and pushed eligibility |
 | `engine/totals.rs` | Totals of every numeric column |
-| `engine/unwritten.rs` | Stopping workers once evidence is certain to exceed its limit |
+| `engine/unwritten.rs` | Stopping workers once evidence is certain to exceed a limit, serialized or in memory |
 
 ## Rules that hold everywhere
 
@@ -331,3 +333,18 @@ are in [the comparison](measurements/tools.md).
 | Recipe format and hashes | [decision-08](spec/decision-08.md) |
 | Errors and checks | [decision-09](spec/decision-09.md) |
 | Limits, cancelling and delivery | [decision-13](spec/decision-13.md) |
+
+`scripts/ci/advisories.py` checks locked packages against crates.io and RustSec.
+Its failure cases are in `scripts/ci/test_advisories.py`.
+
+`scripts/third_party_notices.py` collects the texts from the release dependency
+graph and the Rust toolchain. `third_party/sources.json` pins the native and
+supplemental sources. Run the generator again after a dependency update.
+
+`scripts/ci/qualify.py` checks local evidence. `scripts/release/check_index.py`
+compares uploaded files with it. `scripts/ci/test_release.py` tests both.
+
+`scripts/release/replay.py` verifies an installed wheel against the separate
+two-workflow validation folder.
+
+`scripts/bench/node.cjs` times native result delivery and timer delays on Node.

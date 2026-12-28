@@ -62,6 +62,7 @@ interface NumberFormat {
   decimal?: '.' | ',';
   symbol?: string;
   negative?: 'minus' | 'brackets' | 'trailing_minus';
+  percent?: 'fraction';
 }
 ```
 
@@ -70,6 +71,7 @@ By default, dates are read as `YYYY-MM-DD`, timestamps as UTC RFC 3339, and numb
 - **`dateFormat`** / **`timestampFormat`**: Explicit pattern string using `YYYY`, `YY` (always 2000–2099), `MM`, `M`, `MMM`, `MMMM`, `DD`, `D`, `HH`, `H`, `hh`, `h`, `A` (`AM`/`PM`), `mm`, `ss`, `S`, `Z`, plus literal separators. `dateFormat` validates any time part and keeps only the calendar date; `timestampFormat` preserves time and offset.
 - **`timezone`**: IANA zone name (such as `'UTC'` or `'Australia/Sydney'`) or fixed offset (`'+10:00'`) used to interpret offset-free timestamps or Excel timestamp serials.
 - **`numberFormat`**: `thousands` grouping separator, `decimal` mark (default `'.'`), ignored currency `symbol` (no digits/signs/brackets), and `negative` form (`'minus'` default, `'brackets'` for `(10)`, or `'trailing_minus'` for `10-`).
+- For decimal fields, `numberFormat: {percent: 'fraction'}` reads `12.5%` as `0.125`. Unmarked values keep their scale. Existing `symbol: '%'` bindings strip the sign and keep the number.
 - Pass a single value to apply to every field of that type, or an object `{fieldName: rule}` for per-field formats. Any value not matching its declared format stops the run with record and field details.
 
 ```ts
@@ -124,7 +126,7 @@ rsp.csv(
 - **`options.encoding`** *(optional, default `'utf-8'`)*: Character encoding (e.g. `'windows-1252'`, `'utf-16'`, `'latin-1'`).
 - **`options.delimiter`** *(optional, default `','`)*: Single ASCII byte field delimiter (e.g. `'\t'`, `';'`).
 - **`options.quote`** *(optional, default `'"'`)*: Single ASCII byte quote character (must differ from `delimiter` and cannot be a newline or backslash).
-- **`options.nullTokens`** *(optional, default `['\\N']`)*: Cell texts read as `null`. Empty cells are `null` for non-text fields and `''` for `text()` fields unless `''` is listed in `nullTokens`.
+- **`options.nullTokens`** *(optional, default `['\\N']`)*: Cell texts read as `null`. Empty cells are `null` for non-text fields and `''` for `text()` fields unless `''` is listed in `nullTokens`. Any other data cell that starts with two backslashes loses one, so `\\server` reads as `\server`.
 - **`options.leaveOut`** *(optional)*: Non-record row filter ([`LeaveOut`](#leaveout)).
 - **`options.dateFormat`, `timestampFormat`, `timezone`, `numberFormat`** *(optional)*: Value parsing formats ([`Formats`](#formats)).
 
@@ -150,19 +152,24 @@ const rates = rsp.csv('rates.csv', {
 ```ts
 export type JsonInput = string | Uint8Array | null | boolean | number | bigint | object;
 
-rsp.json(path: JsonInput | readonly JsonInput[], formats?: Formats): Binding
+rsp.json(
+  path: JsonInput | readonly JsonInput[],
+  formats?: Formats & {allowAbsentFields?: string[]},
+): Binding
 ```
 
 #### Arguments
 
 - **`path`** *(required)*: A file path (`string`), raw UTF-8 JSON bytes (`Uint8Array` / `Buffer`), a parsed JavaScript value (such as `await response.json()`), or an array of any of those read as one source in order.
 - **`formats`** *(optional)*: [`Formats`](#formats) for text fields (JSON numbers are read as written).
+- **`formats.allowAbsentFields`** *(optional)*: Names of nullable fields that no record needs to have.
 
 #### Usage Notes
 
 - A `string` is always a file path; pass in-memory JSON text as `Buffer.from(text)`.
 - An array is always read as multiple inputs; wrap a parsed JSON array document as `rsp.json([parsedArray])`.
 - Passing raw bytes (`Buffer.from(await res.arrayBuffer())`) preserves exact decimal digits and 64-bit integers (`JSON.parse` loses trailing zeros like `1.10` and rounds integers past `2^53`). `NaN` and `Infinity` are rejected.
+- A UTF-8 byte order mark at the start of a file or of raw bytes is left out, and is still part of the fingerprint.
 - Input buffers are copied when bound; duplicate JSON object keys fail with `DUPLICATE_JSON_KEY`.
 
 #### Example
@@ -184,15 +191,16 @@ const paged = rsp.json([page1Bytes, page2Bytes]);
 ### `ndjson`
 
 ```ts
-rsp.ndjson(path: Files, formats?: Formats): Binding
+rsp.ndjson(path: Files, formats?: Formats & {allowAbsentFields?: string[]}): Binding
 ```
 
 #### Arguments
 
 - **`path`** *(required)*: Path or list of paths to newline-delimited JSON file(s) (one JSON value per line).
 - **`formats`** *(optional)*: [`Formats`](#formats).
+- **`formats.allowAbsentFields`** *(optional)*: Names of nullable fields that no record needs to have.
 
-Do not set `array` or `header` on `source()` for NDJSON (for `nested`, start from `''`). Blank lines are allowed only at the end of the file; multi-line values fail with `INVALID_JSON`.
+Do not set `array` or `header` on `source()` for NDJSON (for `nested`, start from `''`). Blank lines are allowed only at the end of the file; multi-line values fail with `INVALID_JSON`. A UTF-8 byte order mark may start the file, but not another line.
 
 #### Example
 
@@ -243,11 +251,11 @@ rsp.xlsx(
 - **`options.range`** *(required unless `sheet` is set)*: Exact name of a defined name (named range) or Excel table. Only cells inside the range are read, and `headerRow` counts from its first row.
 - **`options.headerRow`** *(optional, default `1`)*: 1-based header row index.
 - **`options.decimalQuantization`** *(optional)*: Explicit `{scale: 0..38, rounding}` rule required for any `decimal()` field stored in binary Excel numeric cells (otherwise fails with `XLSX_QUANTIZATION_REQUIRED`).
-- **`options.excelDates`** *(optional)*: List of `date()` or `timestamp()` field names stored as Excel serial date numbers (timestamp serials also require `timezone`).
+- **`options.excelDates`** *(optional)*: List of `date()` or `timestamp()` field names stored as Excel serial date numbers (timestamp serials also require `timezone`, and are rounded to the millisecond).
 - **`options.leaveOut`** *(optional)*: Non-record row filter ([`LeaveOut`](#leaveout)).
 - **`options.dateFormat`, `timestampFormat`, `timezone`, `numberFormat`** *(optional)*: Parsing rules for text cells or offset-free timestamps ([`Formats`](#formats)).
 
-Formulas are never evaluated; formula cells require an unambiguous stored cached value (`FORMULA_CACHE_MISSING` / `FORMULA_CACHE_UNCERTAIN`), and error cells fail with `XLSX_CELL_ERROR`.
+Formulas are never evaluated; formula cells require an unambiguous stored cached value (`FORMULA_CACHE_MISSING` / `FORMULA_CACHE_UNCERTAIN`), and error cells fail with `XLSX_CELL_ERROR`. A field that would read a merged cell other than the top-left one fails with `XLSX_MERGED_CELL`.
 
 #### Example
 
@@ -441,7 +449,7 @@ rsp.inspect(
 | `rows`, `left_out` | Record count (`bigint`) and count of rows skipped by `leaveOut`. |
 | `columns` | Array of `ColumnContents`: `name`, `reads_as` (ordered `Reading[]` with `{type, date_format?, number_format?, excel_dates?, decimal_quantization?}`), `nearly` (type matching >= 80% when only text reads all), `stored` (storage-class counts, omitted for CSV), `blank`, `distinct`, and optional `samples`. |
 | `key` | `{unique, repeated, blank, places}` when every column of `settings.key` exists on the table. |
-| `notes` | Warnings (`POSSIBLE_TOTAL`, `HEADER_ROW`, `DUPLICATE_HEADER`, `ONE_COLUMN`, `BLANK_LINE`, `UNEVEN_ROW`, `COLUMN_NOT_IN_EVERY_FILE`, `MISSING_ARRAY`, `FORMULA_CACHE_UNCERTAIN`, `SCHEMA_ONLY`), each with `{code, message, remediation, places?}`. |
+| `notes` | Warnings (`POSSIBLE_TOTAL`, `HEADER_ROW`, `DUPLICATE_HEADER`, `ONE_COLUMN`, `BLANK_LINE`, `UNEVEN_ROW`, `AMBIGUOUS_NUMBER`, `COLUMN_NOT_IN_EVERY_FILE`, `MISSING_ARRAY`, `FORMULA_CACHE_UNCERTAIN`, `MERGED_CELLS`, `SCHEMA_ONLY`), each with `{code, message, remediation, places?}`. |
 
 #### Example
 
@@ -454,6 +462,8 @@ const [table] = found.tables;
 for (const column of table.columns) console.log(column.name, column.reads_as);
 console.log(table.key?.unique, table.notes);
 ```
+
+A comma in `1,234` can mark thousands or decimals. When every value with a comma can be read both ways and none has another separator, the thousands reading comes first and an `AMBIGUOUS_NUMBER` note says that the two differ by a factor of 1000. Ask whoever sent the file which is right. A `numberFormat` in the binding settles it when it reads the values and is for the whole file or for a field with the name of the column.
 
 ---
 

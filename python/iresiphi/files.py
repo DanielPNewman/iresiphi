@@ -28,6 +28,9 @@ moved to another time zone.
 ``number_format`` says what may be written around the digits: ``thousands``, ``decimal``,
 ``symbol`` and ``negative``, which is ``"brackets"`` or ``"trailing_minus"``. So
 ``{"thousands": ",", "symbol": "$", "negative": "brackets"}`` reads ``($1,234.50)``.
+Use ``{"percent": "fraction"}`` to read ``12.5%`` as ``0.125`` and leave
+``0.05`` as ``0.05``. The older ``{"symbol": "%"}`` format strips the sign
+and reads ``12.5%`` as ``12.5``.
 
 Each applies to every date or number field of the file. To format fields apart, name them:
 ``date_format={"sold": "DD/MM/YYYY", "paid": "MM/DD/YYYY"}``.
@@ -98,7 +101,13 @@ def _leave_out(rows: LeaveOut | None) -> dict[str, Any] | None:
     return None if rows is None else {column: plain(texts) for column, texts in rows.items()}
 
 
-def json(path: Json | Iterable[Json], *, date_format: DateFormat | None = None,
+def _absences(names: str | Sequence[str] | None) -> list[str] | None:
+    if names is None:
+        return None
+    return [names] if isinstance(names, str) else list(names)
+
+
+def json(path: Json | Iterable[Json], *, allow_absent_fields: str | Sequence[str] | None = None, date_format: DateFormat | None = None,
          timestamp_format: DateFormat | None = None,
          timezone: DateFormat | None = None,
          number_format: NumberFormat | None = None) -> dict[str, Any]:
@@ -118,19 +127,19 @@ def json(path: Json | Iterable[Json], *, date_format: DateFormat | None = None,
     ``number_format`` is for numbers held as text. A JSON number is always read as it is."""
     one = isinstance(path, (str, os.PathLike, bytes, bytearray, memoryview, Mapping)) or not isinstance(path, Iterable)
     return _binding(_document(path, False) if one else [_document(each, True) for each in path], "json",
-                    {"date_format": date_format, "timestamp_format": timestamp_format,
+                    {"allow_absent_fields": _absences(allow_absent_fields), "date_format": date_format, "timestamp_format": timestamp_format,
                      "timezone": timezone, "number_format": number_format})
 
 
-def ndjson(path: Files, *, date_format: DateFormat | None = None,
+def ndjson(path: Files, *, allow_absent_fields: str | Sequence[str] | None = None, date_format: DateFormat | None = None,
            timestamp_format: DateFormat | None = None,
            timezone: DateFormat | None = None,
            number_format: NumberFormat | None = None) -> dict[str, Any]:
     """An NDJSON file: one JSON value on each line, and each line is a row.
 
     ``number_format`` is for numbers held as text. A JSON number is always read as it is."""
-    return _file(path, "ndjson", date_format=date_format, timestamp_format=timestamp_format,
-                 timezone=timezone, number_format=number_format)
+    return _file(path, "ndjson", allow_absent_fields=_absences(allow_absent_fields), date_format=date_format,
+                 timestamp_format=timestamp_format, timezone=timezone, number_format=number_format)
 
 
 def csv(path: Files, *, header_row: int | None = None, encoding: str | None = None,
@@ -147,7 +156,10 @@ def csv(path: Files, *, header_row: int | None = None, encoding: str | None = No
 
     An empty cell is a missing value, except in a text field, where it is empty text.
     ``null_tokens`` are the cells that mean a missing value in any field, instead of
-    ``\N``. Include ``""`` when blank text is missing too."""
+    ``\N``. Include ``""`` when blank text is missing too.
+
+    Any other data cell that starts with two backslashes loses one, as the tables of a bundle need, so
+    ``\\server`` reads as ``\server``."""
     return _file(path, "csv", header_row=header_row, encoding=encoding, delimiter=delimiter, quote=quote,
                  leave_out=_leave_out(leave_out),
                  null_tokens=None if null_tokens is None else b._list(null_tokens),

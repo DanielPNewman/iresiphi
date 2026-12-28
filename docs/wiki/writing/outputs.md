@@ -28,7 +28,7 @@ rsp.output(id, *, one_row_per, columns, eligible=None, filter=None, include=())
 | --- | --- |
 | Rows of a source, of a [population](populations-and-shares.md#population) or of [`.details()`](related-rows.md#details) | One row for each |
 | A column of an earlier output, or a list of them | A summary, with one row for each combination of their values. These columns come first. |
-| `[]` | A summary with one row for everything |
+| `[]` | A summary with one row for everything, and no row when there is nothing to summarise |
 
 In a summary every column is a [total](values.md#totals), or is calculated from totals.
 `eligible` and `include` belong to the output it summarises.
@@ -220,6 +220,11 @@ rsp.status(rows=None)
 A row of a summary is `"matched"` too, unless one of its rows did not resolve, which
 makes it `"unresolved"`, or a total left out a null, which makes it `"incomplete"`.
 
+To find every row with a problem, write `rsp.status() != "matched"`. Comparing with a word
+that the row cannot have, such as `"unresolved"` for a row of a source or `"Unmatched"`
+with a capital, finds no rows. Validation lists it under `warnings` and a run among its
+diagnostics, as `IMPOSSIBLE_STATUS`.
+
 `_reason` then counts each cause in the rows it summarises, the most frequent first, and
 names each total that left out a null. Supplier `s2` above has this one:
 
@@ -230,6 +235,27 @@ names each total that left out a null. Supplier `s2` above has this one:
 A summary of a summary counts groups instead of rows. It names at most five causes and
 says how many more there are. `_reason` is for people to read, so `rsp.status` is what a
 recipe can test.
+
+### Keep lines without a rate in an exceptions table
+
+A variance is null when a line has no rate, and a filter drops a row whose condition is null.
+`filter=variance != 0` therefore leaves out every unpriced line. Keep those lines by asking for
+the status too:
+
+```python
+variance = line.billed - line.quantity * rate.rate
+exceptions = rsp.output("exceptions", one_row_per=line, columns={"id": line.id, "variance": variance},
+                        filter=(variance != 0) | (rsp.status() != "matched"))
+read = {"lines": files["lines"], "rates": files["rates"]}
+with rsp.run(rsp.recipe("Exceptions", exceptions), read) as result:
+    for row in result.rows("exceptions"):
+        print(row["id"], row["variance"], row["_status"])
+```
+
+```text
+2 3.00 matched
+4 None unmatched
+```
 
 ### Example
 
