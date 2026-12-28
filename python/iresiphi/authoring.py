@@ -1468,7 +1468,8 @@ def _row_output(id: str, rows: Record, columns: dict[str, Expr], eligible: Expr 
     complete = sorted({step.id for step in uses if step.complete and step.origin is anchor})
     return Output(id, columns, b.output(
         id, anchor.id, plain, eligibility=conditions.get("eligible"), filter=conditions.get("filter"),
-        detail=scope.through is not None, complete=complete, allocations=allocations, graduated=tiers), anchor, uses)
+        detail=scope.through is not None, detail_relationship=scope.through.id if scope.through else None,
+        complete=complete, allocations=allocations, graduated=tiers), anchor, uses)
 
 
 def _belongs(value: Expr, scope: _Scope, what: str) -> None:

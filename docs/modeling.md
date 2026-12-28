@@ -74,6 +74,11 @@ In a relationship, the engine compares `from_keys[i]` with `to_keys[i]` for each
 | `one_to_one` | Each starting record can resolve to one target, and that target is exclusive to it. |
 | `one_to_many` | Each starting record can have several details. Each detail belongs to one parent for that relationship. |
 
+A detail output takes its parents from the relationship used to create its `.details()` rows.
+In a recipe document, `detail_relationship` names that relationship on an output with
+`detail: true`. A document that omits the name must have exactly one `one_to_many`
+relationship reaching the detail source.
+
 For a to-one lookup, zero qualified candidates give an unmatched result. When several qualify, the lookup can resolve if they agree on every field the recipe reads from that lookup, including downstream keys. Iresiphi records the agreeing candidates. Disagreeing candidates are ambiguous. For `one_to_one`, two starting records claiming the same target are also ambiguous. A strict lookup fails on a cardinality violation. Otherwise, an unresolved lookup leaves the anchor record in the output and dependent values are null. See [Lookup outcomes and evidence](preview.md#unresolved-comparisons) for details.
 
 Use separate rules for changing grain. A **broadcast** reads a value on each related row while retaining its original measure ownership. An **aggregation** summarises finer records at the requested grain. An **allocation** assigns shares of a coarse quantity to eligible recipients.

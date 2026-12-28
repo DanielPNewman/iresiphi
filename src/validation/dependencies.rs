@@ -204,14 +204,8 @@ fn reads_beside_tiers(r: &Recipe, out: &Output) -> Vec<Declaration> {
     let quantities = out.allocations.iter().map(|a| &a.quantity.source);
     found.extend(quantities.map(|id| Declaration::rows(r, id)));
 
-    // A detail output finds the parents of its rows through every one of these.
-    if out.detail {
-        let parents = r
-            .relationships
-            .iter()
-            .filter(|rel| rel.to == out.anchor && rel.cardinality == Cardinality::OneToMany);
-        found.extend(parents.map(|rel| Declaration::Relationship(rel.id.clone())));
-    }
+    let parents = out.detail_relationships(r);
+    found.extend(parents.map(|rel| Declaration::Relationship(rel.id.clone())));
     found
 }
 

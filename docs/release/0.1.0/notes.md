@@ -34,6 +34,9 @@ run each stage yourself or keep intermediate datasets.
 
 ## Changed since the release candidate (`187775a`)
 
+- Newly authored detail outputs record their parent relationship. Saved detail outputs
+  without `detail_relationship` keep their hash when exactly one parent relationship
+  reaches the anchor. If several reach it, add `detail_relationship` to resolve validation.
 - Recipe hashes change for recipes that list populations, complete relationships or
   inherited fields out of order, or list a complete relationship more than once.
 - `validate` in Python and TypeScript refuses a `data_checks` (`dataChecks`) word other

@@ -214,15 +214,34 @@ fn check_grouping(r: &Recipe, out: &Output, subject: &str, faults: &mut Faults) 
             faults.fail(subject, error("INVALID_OUTPUT", "column_order must list each visible aggregate and computed column exactly once on a grouped output"));
         }
     }
-    let names_parent =
-        |rel: &Relationship| rel.to == out.anchor && rel.cardinality == Cardinality::OneToMany;
-    // A relationship that could not be read may be the one.
-    if out.detail && !r.relationships.iter().any(names_parent) && !faults.relies_on_document() {
-        let message = format!(
-            "detail output {} needs a one_to_many relationship to its anchor {} that names the parent",
-            out.id, out.anchor
+    if !out.detail && out.detail_relationship.is_some() {
+        faults.fail(
+            subject,
+            error(
+                "INVALID_DETAIL",
+                "detail_relationship requires detail: true",
+            ),
         );
-        faults.fail(subject, error("INVALID_DETAIL", message));
+    } else if out.detail && !faults.relies_on_document() {
+        let mut parents = out.detail_relationships(r);
+        let problem = match (parents.next(), parents.next(), &out.detail_relationship) {
+            (Some(_), None, _) => None,
+            (None, _, Some(id)) => Some(format!(
+                "detail_relationship {id} must name a one_to_many relationship to anchor {}",
+                out.anchor
+            )),
+            (None, _, None) => Some(format!(
+                "detail output {} needs a one_to_many relationship to its anchor {} that names the parent",
+                out.id, out.anchor
+            )),
+            (Some(_), Some(_), _) => Some(format!(
+                "several one_to_many relationships reach {}; set detail_relationship to name the parent relationship for {}",
+                out.anchor, out.id
+            )),
+        };
+        if let Some(message) = problem {
+            faults.fail(subject, error("INVALID_DETAIL", message));
+        }
     }
     for g in &out.group_by {
         if !out.columns.iter().any(|c| c.name == *g) {
