@@ -28,6 +28,7 @@ mod loading;
 mod output_scope;
 mod ownership;
 mod schema;
+mod statuses;
 mod values;
 
 pub use bound::{DataChecks, explain_bound, validate_bound, validate_bound_with_cancel};
@@ -79,6 +80,9 @@ pub struct Check {
 pub struct Report {
     pub valid: bool,
     pub checks: Vec<Check>,
+    /// What is allowed and probably not meant.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<Error>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub unread_columns: std::collections::BTreeMap<String, crate::adapters::UnreadColumns>,
 }
@@ -152,9 +156,14 @@ fn static_report(r: &Recipe, broken: Broken) -> Report {
             diagnostic: Error::first_of(deep.map(|e| e.with_check("expressions").completed())),
         }]
     };
+    let valid = checks.iter().all(|c| c.status != CheckStatus::Failed);
     Report {
-        valid: checks.iter().all(|c| c.status != CheckStatus::Failed),
+        valid,
         checks,
+        warnings: match valid {
+            true => statuses::impossible_statuses(r),
+            false => Vec::new(),
+        },
         unread_columns: Default::default(),
     }
 }

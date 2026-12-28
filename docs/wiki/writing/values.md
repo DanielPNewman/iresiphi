@@ -447,7 +447,7 @@ def total(**columns):
 ### `.sum()`, `.min()` and `.max()`
 
 ```python signature
-Expr.sum(self, where=None)
+Expr.sum(self, where=None, *, per_line=False)
 Expr.min(self, where=None)
 Expr.max(self, where=None)
 ```
@@ -463,6 +463,7 @@ B 2.25 2.25 2.25
 
 In a summary, a value that came from a lookup raises `TypeError`, because several rows
 repeat it. Read it with `.single()`, or total it in an output of the rows it comes from.
+Write `.sum(per_line=True)` when the amount is a charge that applies once for each row.
 
 ### `.average()`
 

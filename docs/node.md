@@ -190,6 +190,15 @@ have been rounded from a fraction, and a Number loses trailing zeros. Use bigint
 from the original digits for whole numbers. Only original Buffer or Uint8Array
 bytes preserve the token. Converting an already rounded Number cannot recover it.
 
+### Several runs at once
+
+A run holds one thread of Node's shared pool until it ends, and the pool has four by default.
+File reads, DNS lookups and some cryptography use the same threads, so four runs at once hold
+them up, and a queued run that is aborted waits for a free thread before it rejects. Limit how
+many runs go at once to fewer than the pool has threads. To allow more, set
+`UV_THREADPOOL_SIZE` in the environment before Node starts, for example
+`UV_THREADPOOL_SIZE=8 node review.js`. Each run also uses up to six threads of its own.
+
 ### Reading a run
 
 Preparing inputs is synchronous. The worker materializes the result in native
