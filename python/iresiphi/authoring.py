@@ -1050,8 +1050,10 @@ class Record:
                                   strict=strict)
         for condition in conditions:
             mine = self._key(condition.mine, condition.name)
-            if not isinstance(mine, str):
+            if not isinstance(mine, str) and condition.key == "period":
                 raise TypeError(f"{condition.name}: {condition.mine} is calculated, and this condition reads a field")
+            if not isinstance(mine, str) and any(step not in self._path for step in condition.mine._uses):
+                raise TypeError(f"{condition.name}: calculate the value from fields of {ours.id}")
             uses += condition.mine._uses
             for value in condition.theirs:
                 if (not isinstance(value, Expr) or value._scope != target._scope

@@ -916,7 +916,9 @@ function relate(ours: Place, target: AnyRows, {on = {}, when = [], name, strict,
   for (const condition of conditions) {
     const {name: what, key: slot, build, mine, theirs: searched} = condition[inner];
     const own = keyOf(ours, mine, what);
-    if (typeof own !== 'string') throw new TypeError(`${what}: ${mine} is calculated, and this condition reads a field`);
+    if (typeof own !== 'string' && slot === 'period') throw new TypeError(`${what}: ${mine} is calculated, and this condition reads a field`);
+    if (typeof own !== 'string' && mine.uses.some(use => !ours.path.some(step => sameStep(step, use))))
+      throw new TypeError(`${what}: calculate the value from fields of ${ours.source.id}`);
     uses.push(...mine.uses);
     for (const value of searched)
       if (!(value instanceof Expr) || !sameScope(value.scope, theirs.scope) || value.declared.op !== 'field' || value.declared.path.length)
@@ -936,8 +938,8 @@ function relate(ours: Place, target: AnyRows, {on = {}, when = [], name, strict,
 export interface When {
   readonly [inner]: {
     name: string; key: 'validity' | 'range_keys' | 'period'; mine: AnyExpr; theirs: AnyExpr[];
-    /** The format's declaration, from the names of `mine` and `theirs`. */
-    build: (...fields: string[]) => Json;
+    /** The format's declaration, from the value and the names of the bounds. */
+    build: (value: string | Json, ...fields: string[]) => Json;
   };
 }
 /**
