@@ -5,7 +5,7 @@ use iresiphi::{
 };
 use napi::{
     Env, JsString, Task,
-    bindgen_prelude::{AsyncTask, Uint8Array},
+    bindgen_prelude::{AsyncTask, ObjectFinalize, Uint8Array},
 };
 use napi_derive::napi;
 use serde_json::{Value, json};
@@ -187,10 +187,12 @@ pub struct RunTask {
     cancel: CancellationToken,
 }
 /// Keep rows on the worker's heap. Only a requested slice crosses into JavaScript.
-#[napi]
+#[napi(custom_finalize)]
 pub struct NativeReport {
     report: Option<iresiphi::RunReport>,
     cap: u32,
+    /// How many bytes of the rows the JavaScript engine was told about.
+    told: i64,
 }
 
 impl NativeReport {
@@ -199,15 +201,34 @@ impl NativeReport {
             .as_ref()
             .ok_or_else(|| napi::Error::from_reason("Run is closed"))
     }
+
+    /// Tell the JavaScript engine how much memory the rows take. It sees only a small handle,
+    /// and would not look for handles that nobody uses before the memory is full.
+    fn tell(&mut self, mut env: Env) -> napi::Result<()> {
+        // Of a run that wrote a bundle, the manifest gives the size that the rows would have.
+        let held = self.report.as_ref().filter(|run| !run.tables.is_empty());
+        let bytes = held.and_then(|run| run.manifest["retained_result_bytes"].as_i64());
+        let bytes = bytes.unwrap_or(0);
+        env.adjust_external_memory(bytes - self.told)?;
+        self.told = bytes;
+        Ok(())
+    }
+}
+
+impl ObjectFinalize for NativeReport {
+    fn finalize(mut self, env: Env) -> napi::Result<()> {
+        self.report = None;
+        self.tell(env)
+    }
 }
 
 #[napi]
 impl NativeReport {
-    // V8 cannot see how much memory the rows occupy. Release them immediately
-    // on explicit close even if the wrapper survives until a later collection.
+    // Release the rows at once, even if the handle is only collected later.
     #[napi]
-    pub fn close(&mut self) {
+    pub fn close(&mut self, env: Env) -> napi::Result<()> {
         self.report = None;
+        self.tell(env)
     }
 
     #[napi(getter)]
@@ -305,9 +326,11 @@ impl Task for RunTask {
         Ok(NativeReport {
             report: Some(report),
             cap: policy.limits.batch_rows.clamp(1, 8192) as u32,
+            told: 0,
         })
     }
-    fn resolve(&mut self, _env: Env, output: NativeReport) -> napi::Result<NativeReport> {
+    fn resolve(&mut self, env: Env, mut output: NativeReport) -> napi::Result<NativeReport> {
+        output.tell(env)?;
         Ok(output)
     }
 }

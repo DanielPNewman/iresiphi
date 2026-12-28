@@ -199,6 +199,9 @@ the requested rows synchronously. The default and maximum size for `batch`,
 A larger request fails even at the end of the table. Iterators advance
 independently and stop with `HANDLE_CLOSED` after close.
 
-Manifest, diagnostics and evidence getters copy the entire requested record or
+`result.close()` releases the rows at once. A result that nothing refers to is released
+when JavaScript next collects garbage, which can be later than you want for large results.
+
+`manifest`, `diagnostics` and `evidence()` copy the entire requested record or
 list synchronously. Prefer a destination for large results. `readBundle` reads
 the whole bundle and converts all its rows on return.

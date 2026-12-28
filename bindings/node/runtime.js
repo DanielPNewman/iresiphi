@@ -46,9 +46,9 @@ class IresiphiError extends Error {
   }
 }
 IresiphiError.prototype.name = 'IresiphiError';
-function failure(code, message, {check = 'node', remediation = 'Supply an open handle and valid arguments.'} = {}) {
+function failure(code, message, {check = 'node', remediation = 'Supply an open handle and valid arguments.', loosens = null} = {}) {
   return new IresiphiError({code, phase: 'node', message, severity: 'error', subject: null,
-    context: null, affected_outputs: [], affected_count: null, count_status: 'unknown', samples: [], samples_truncated: false, values: null, check, remediation, loosens: null});
+    context: null, affected_outputs: [], affected_count: null, count_status: 'unknown', samples: [], samples_truncated: false, values: null, check, remediation, loosens});
 }
 function document(value) {
   if (typeof value === 'string') return value;
@@ -116,7 +116,7 @@ class Run {
   get manifest() { return json.parse(this.#get().metadata()); }
   get diagnostics() { return json.parse(this.#get().diagnostics()); }
   get outputs() { return this.#get().outputs(); }
-  schema(name) { this.rowCount(name); return json.parse(this.#get().schema(name)); }
+  schema(name) { this.rowCount(name); return json.parse(this.#get().schema(String(name))); }
   rowCount(name) { return unwrap(this.#get().count(String(name))); }
   batch(name, offset = 0, rows = this.#get().cap) {
     const report = this.#get();
@@ -125,7 +125,7 @@ class Run {
     if (!rows) throw failure('INVALID_ARGUMENT', 'batch rows must be positive');
     if (rows > report.cap)
       throw failure('RESOURCE_LIMIT', `a batch of ${rows} rows exceeds the batch row limit ${report.cap}`,
-        {check: 'budget', remediation: `Ask for at most ${report.cap} rows at a time, or set limits.batch_rows in the policy, which goes up to 8192.`});
+        {check: 'budget', remediation: 'Ask for fewer rows at a time, up to the limit.', loosens: 'Raise limits.batch_rows in the policy. It goes up to 8192.'});
     const slice = unwrap(report.slice(String(name), offset, rows));
     const columns = json.parse(report.schema(String(name)));
     return slice.map(row => Object.fromEntries(columns.map(({name}) => [name, fromTagged(row[name])])));
