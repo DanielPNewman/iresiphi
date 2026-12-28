@@ -528,15 +528,54 @@ class Handles(unittest.TestCase):
                     # The place grows with every level, so only its start is given.
                     self.assertLess(len(record["subject"]), 200)
 
-    def test_nested_values_that_end_are_accepted(self):
+    def test_a_value_that_contains_itself_is_rejected_on_a_small_stack(self):
+        record = run_isolated('''
+import json, threading
+import iresiphi
+
+def convert():
+    items = []
+    items.append((items,))
+    for take in [iresiphi.Recipe, iresiphi.Catalog]:
+        try:
+            take(items)
+        except iresiphi.IresiphiError as error:
+            found.append(error.record)
+
+found = []
+threading.stack_size(65536)
+thread = threading.Thread(target=convert)
+thread.start()
+thread.join()
+print(json.dumps(found))
+''')
+        self.assertEqual([found["code"] for found in record], ["NON_PORTABLE"] * 2)
+
+    def test_nested_values_are_accepted_as_deep_as_a_document(self):
         shared = ["x"]
-        nested = shared
-        for _ in range(120):
-            nested = [nested]
         candidate = lines_recipe()
-        candidate["annotations"] = {"nested": nested, "twice": [shared, shared]}
-        with iresiphi.Recipe(candidate) as recipe:
-            self.assertEqual(recipe.to_dict()["annotations"], candidate["annotations"])
+        # The recipe and its annotations are two levels, and `shared` is one.
+        for depth, accepted in [(127, True), (128, False)]:
+            nested = shared
+            for _ in range(depth - 3):
+                nested = [nested]
+            candidate["annotations"] = {"nested": nested, "twice": [shared, shared]}
+            with self.subTest(depth=depth):
+                if accepted:
+                    with iresiphi.Recipe(candidate) as recipe:
+                        self.assertEqual(recipe.to_dict()["annotations"], candidate["annotations"])
+                else:
+                    with self.assertRaises(iresiphi.IresiphiError) as raised:
+                        iresiphi.Recipe(candidate)
+                    self.assertEqual(raised.exception.code, "NON_PORTABLE")
+                    self.assertTrue(raised.exception.record["subject"].startswith("/annotations/nested/0/0"))
+
+    def test_the_place_of_a_value_that_is_not_portable_is_given_in_full(self):
+        candidate = lines_recipe()
+        candidate["annotations"] = {"a" * 60: ["x", {"b" * 60: (1, 1.5)}]}
+        with self.assertRaises(iresiphi.IresiphiError) as raised:
+            iresiphi.Recipe(candidate)
+        self.assertEqual(raised.exception.record["subject"], f"/annotations/{'a' * 60}/1/{'b' * 60}/1")
 
     def test_one_path_is_one_root_not_its_characters(self):
         (self.root / "allowed").mkdir(exist_ok=True)
