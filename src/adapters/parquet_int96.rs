@@ -24,9 +24,9 @@ pub(super) struct Int96Column {
     unit: TimeUnit,
     /// The row groups that are still to be opened.
     groups: Range<usize>,
-    /// The open row group, and how many records of it are left.
+    /// The open row group. It is read to its end, as the Parquet reader does, and not to the
+    /// number of records that the metadata gives, which can be wrong.
     reader: Option<ColumnReaderImpl<Int96Type>>,
-    left: usize,
     /// How many records were looked at.
     seen: usize,
 }
@@ -61,7 +61,6 @@ impl Int96Column {
             unit,
             groups,
             reader: None,
-            left: 0,
             seen: 0,
         })
     }
@@ -73,18 +72,18 @@ impl Int96Column {
         let (mut values, mut levels) = (Vec::<Int96>::new(), Vec::new());
         let mut looked = 0;
         while looked < records {
-            if self.left == 0 {
+            let Some(reader) = self.reader.as_mut() else {
                 self.open_next()?;
                 continue;
-            }
-            let reader = self.reader.as_mut().ok_or_else(broken)?;
+            };
             values.clear();
             levels.clear();
-            let most = self.left.min(records - looked);
+            let most = records - looked;
             let read = reader.read_records(most, Some(&mut levels), None, &mut values);
             let (read, ..) = read.map_err(|_| broken())?;
             if read == 0 {
-                return Err(broken());
+                self.reader = None;
+                continue;
             }
             if let Some(at) = values.iter().position(|value| !fits(value, self.unit)) {
                 // A record without a value has a level only, and a column that always has one
@@ -94,7 +93,6 @@ impl Int96Column {
                 return Ok(Some((at, self.too_far(self.seen + at + 1))));
             }
             looked += read;
-            self.left -= read;
         }
         self.seen += records;
         Ok(None)
@@ -104,9 +102,9 @@ impl Int96Column {
         let broken = || invalid(Adapter::Parquet);
         let group = self.groups.next().ok_or_else(broken)?;
         let group = self.metadata.row_group(group);
-        self.left = usize::try_from(group.num_rows()).map_err(|_| broken())?;
+        let records = usize::try_from(group.num_rows()).map_err(|_| broken())?;
         let chunk = group.column(self.leaf);
-        let pages = SerializedPageReader::new(Arc::clone(&self.file), chunk, self.left, None);
+        let pages = SerializedPageReader::new(Arc::clone(&self.file), chunk, records, None);
         let pages = Box::new(pages.map_err(|_| broken())?);
         let ColumnReader::Int96ColumnReader(reader) =
             get_column_reader(chunk.column_descr_ptr(), pages)

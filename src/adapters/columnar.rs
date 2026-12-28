@@ -148,11 +148,12 @@ pub(super) fn open<'a>(
 }
 
 /// The column of the Parquet file that a column of its Arrow schema is. That schema leaves out
-/// groups without columns.
+/// groups without columns, so only those that have some are looked at.
 pub(super) fn root_of(parquet: &SchemaDescriptor, schema: &Schema, column: usize) -> Option<usize> {
     let name = schema.field(column).name();
-    let roots = parquet.root_schema().get_fields();
-    roots.iter().position(|root| root.name() == name)
+    let mut leaves = 0..parquet.num_columns();
+    let leaf = leaves.find(|leaf| parquet.get_column_root(*leaf).name() == name)?;
+    Some(parquet.get_column_root_idx(leaf))
 }
 
 /// The `batches` of a file up to the first record that has a timestamp in one of the columns

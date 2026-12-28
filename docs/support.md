@@ -106,10 +106,10 @@ columns cannot be projected.
 
 Old Parquet files, and some that Spark writes, hold timestamps as `INT96`. They are read
 exactly from `1677-09-21T00:12:43.145224192Z` to `2262-04-11T23:47:16.854775807Z`. One
-outside that range is refused with `INVALID_TIMESTAMP`, unless the file itself says that the
-column is read in a unit larger than a nanosecond. A run looks at the columns that it
-projects, and `inspect` at every column that is not inside another. Write such a column
-with 64-bit timestamps in microseconds instead.
+outside that range is refused with `INVALID_TIMESTAMP`. When the file itself says that
+the column is read in a larger unit, the range is what a 64-bit count of that unit can
+hold. A run looks at the columns that it projects, and `inspect` at every column that is
+not inside another. Write such a column with 64-bit timestamps in microseconds instead.
 
 ### PostgreSQL limits
 

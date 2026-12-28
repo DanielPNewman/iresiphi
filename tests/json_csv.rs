@@ -1551,7 +1551,7 @@ fn columnar_dates_end_where_the_calendar_of_other_files_does() {
 
 /// A Parquet file of old timestamps, each a day before or after 1970 and nanoseconds in it.
 /// The column `other` always has one that does not fit in 64 bits. The file says that they are
-/// read in `unit`. Without one it says nothing, and also has a group without columns, which
+/// read in `unit`. Without one it says nothing, and also has groups without columns, one with the name of a column, which
 /// the schema of Arrow leaves out.
 fn int96_file(times: &[Option<(i32, u64)>], unit: Option<arrow_schema::TimeUnit>) -> Vec<u8> {
     use arrow_schema::{DataType, Field, Schema};
@@ -1564,7 +1564,7 @@ fn int96_file(times: &[Option<(i32, u64)>], unit: Option<arrow_schema::TimeUnit>
         value.set_data(nanos as u32, (nanos >> 32) as u32, day);
         value
     };
-    let empty = unit.map_or("optional group empty {}", |_| "");
+    let empty = unit.map_or("optional group empty {} optional group at {}", |_| "");
     let columns = "required binary id (UTF8); optional int96 at; required int96 other;";
     let schema = parse_message_type(&format!("message m {{ {empty} {columns} }}")).unwrap();
     let mut properties = WriterProperties::builder();
@@ -1675,6 +1675,55 @@ fn an_old_parquet_timestamp_is_exact_or_refused() {
         error.message.contains("a 64-bit count of the unit"),
         "{error:?}"
     );
+}
+
+/// The Parquet `file` with the numbers of records that its metadata gives for each row group
+/// changed to `counts`.
+fn with_record_counts(file: &[u8], counts: &[i64]) -> Vec<u8> {
+    use parquet::file::metadata::{ParquetMetaDataReader, ParquetMetaDataWriter};
+    let bytes = bytes::Bytes::copy_from_slice(file);
+    let metadata = ParquetMetaDataReader::new().parse_and_finish(&bytes);
+    let metadata = metadata.unwrap();
+    let groups = metadata
+        .row_groups()
+        .iter()
+        .zip(counts)
+        .map(|(group, count)| {
+            let group = group.clone().into_builder().set_num_rows(*count);
+            group.build().unwrap()
+        });
+    let groups = groups.collect();
+    let metadata = metadata.into_builder().set_row_groups(groups).build();
+    let footer = file[file.len() - 8..][..4].try_into().unwrap();
+    let data = file.len() - 8 - u32::from_le_bytes(footer) as usize;
+    let mut changed = file[..data].to_vec();
+    let writer = ParquetMetaDataWriter::new(&mut changed, &metadata);
+    writer.finish().unwrap();
+    changed
+}
+
+#[test]
+fn old_parquet_timestamps_are_read_past_a_wrong_number_of_records() {
+    let fields = json!({"id": string("id"),
+        "at": {"path": "at", "data_type": {"kind": "timestamp"}, "nullable": true}});
+    let one = |file: &[u8]| {
+        One::new("parquet", file, None, fields.clone()).setting("timezone", json!("UTC"))
+    };
+    let mut times = vec![Some((0, 0)); 5];
+    times[1] = None;
+    let good = int96_file(&times, None);
+    times[3] = Some((2_932_896, 0));
+    let bad = int96_file(&times, None);
+    // The groups have 1 record and 5.
+    for counts in [[1, 5], [3, 5], [0, 5], [1, 2], [1, 0], [1, 9]] {
+        let read = one(&with_record_counts(&good, &counts)).read();
+        assert_eq!(read.unwrap().len(), 6, "{counts:?}");
+        let error = one(&with_record_counts(&bad, &counts)).read().unwrap_err();
+        assert!(
+            error.message.contains("record 5, column at has"),
+            "{counts:?} {error:?}"
+        );
+    }
 }
 
 #[test]
