@@ -436,6 +436,7 @@ fn with_detail_output(recipe: &mut Recipe) {
         windows: vec![],
         graduated: vec![],
         stack: vec![],
+        column_order: None,
         id: "components_detail".into(),
         anchor: "components".into(),
         columns: vec![

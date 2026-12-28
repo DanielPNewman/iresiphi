@@ -2,6 +2,8 @@
 import contextlib
 import difflib
 import hashlib
+import importlib
+import importlib.util
 import io
 import json
 import os
@@ -28,6 +30,11 @@ recipe = rsp.recipe("Items", rsp.output("out", one_row_per=items, columns={"id":
 CSV = "id,amount\n1,1.50\n2,\\N\n"
 
 
+def installed(*libraries):
+    """Whether every one is there. One that is there and does not import fails its test."""
+    return all(importlib.util.find_spec(library) for library in libraries)
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -51,6 +58,204 @@ class Files(unittest.TestCase):
         self.assertEqual(raised.exception.code, code, str(raised.exception))
         self.assertNotIn(str(self.root), str(raised.exception))
         return str(raised.exception)
+
+    def test_json_presence_across_records(self):
+        listed = rsp.source("items", Item, array="")
+        base = rsp.recipe("items", rsp.output("out", one_row_per=listed, columns={"amount": listed.amount}))
+        for adapter, places in ((rsp.json, (True, False)), (rsp.ndjson, (False,))):
+            for memory in places:
+                def file(rows):
+                    text = json.dumps(rows) if adapter is rsp.json else "\n".join(map(json.dumps, rows))
+                    return text.encode() if memory else self.write("items.json", text)
+
+                def check(rows, expected, path="/amount", **options):
+                    doc = json.loads(base.to_json())
+                    doc["sources"][0]["projection"]["fields"]["amount"]["path"] = path
+                    r = rsp.Recipe.from_json(json.dumps(doc))
+                    files = {"items": adapter(file(rows), **options)}
+                    if isinstance(expected, str):
+                        destination = self.root / "refused"
+                        self.refused(expected, rsp.run, r, files, destination=destination)
+                        self.assertFalse(destination.exists())
+                        self.assertFalse(r.validate(files, data_checks="full")["valid"])
+                    else:
+                        with rsp.run(r, files) as run:
+                            self.assertEqual([row["amount"] for row in run.rows("out")], expected)
+
+                missing = [{"id": "1"}]
+                check([], [])
+                check(missing, "INVALID_PROJECTION")
+                # The second input alone supplies the field. The first is complete
+                # before the next one starts and must not trigger an early refusal.
+                first = file(missing)
+                if not memory:
+                    first = first.rename(self.root / "first.json")
+                last = file([{"id": "2", "amount": 3}])
+                with rsp.run(base, {"items": adapter([first, last])}) as result:
+                    self.assertEqual([row["amount"] for row in result.rows("out")], [None, Decimal(3)])
+                check([{"id": "1"}, {"id": None}], "NULL_REQUIRED")
+                check([{"id": "1", "amount": None}], [None])
+                check(missing + [{"id": "2", "amount": 3}], [None, Decimal(3)])
+                check([{"id": "1", "p": None}], [None], "/p/amount")
+                check([{"id": "1", "p": {}}], "INVALID_PROJECTION", "/p/amount")
+                check(missing, "INVALID_PROJECTION", "/p/amount")
+                check([{}], "NULL_REQUIRED")
+                check(missing, [None], allow_absent_fields="amount")
+                for names in ("unknown", "id", ["amount", "amount"]):
+                    check(missing, "INVALID_BINDING", allow_absent_fields=names)
+
+    def test_only_records_supply_inherited_and_header_fields(self):
+        listed = rsp.source("items", Item, array="")
+        base = rsp.recipe("items", rsp.output("out", one_row_per=listed, columns={"amount": listed.amount}))
+        for header in (True, False):
+            doc = json.loads(base.to_json())
+            projection = doc["sources"][0]["projection"]
+            if header:
+                projection["array"] = "/children"
+                projection["fields"]["amount"]["header"] = True
+            else:
+                projection["each"] = [{"path": "/children", "inherit": ["amount"]}]
+            r = rsp.Recipe.from_json(json.dumps(doc))
+            empty = {"amount": 5, "children": []}
+            parent = {"children": [{"id": "1"}]}
+            for disk in (True, False):
+                def inputs(*parents):
+                    documents = parents if header else [parents]
+                    return rsp.json([self.write(f"{n}.json", json.dumps(value)) if disk
+                                     else json.dumps(value).encode() for n, value in enumerate(documents)])
+
+                self.refused("INVALID_PROJECTION", rsp.run, r, {"items": inputs(empty, parent)})
+                supplied = {**parent, "amount": None, "children": [{"id": "2"}]}
+                with rsp.run(r, {"items": inputs(empty, parent, supplied)}) as run:
+                    self.assertEqual([row["amount"] for row in run.rows("out")], [None, None])
+
+    def test_sources_sharing_json_check_fields_separately(self):
+        first = rsp.source("first", Item, array="")
+        second = rsp.source("second", Item, array="")
+        r = rsp.recipe("both", [rsp.output("a", one_row_per=first, columns={"value": first.amount}),
+                                rsp.output("b", one_row_per=second, columns={"value": second.amount})])
+        doc = json.loads(r.to_json())
+        doc["sources"][1]["projection"]["fields"]["amount"]["path"] = "/other"
+        shared = rsp.json(b'[{"id":"1","amount":1}]')
+        message = self.refused("INVALID_PROJECTION", rsp.run, rsp.Recipe.from_json(json.dumps(doc)),
+                               {"first": shared, "second": shared})
+        self.assertIn("/other", message)
+        self.assertIn("second", message)
+
+    def test_date_range_in_sources(self):
+        class Event(rsp.Record, identity="id"):
+            id = rsp.text()
+            day = rsp.date()
+
+        events = rsp.source("events", Event, array="")
+        lines = rsp.source("events", Event)
+        for adapter in (rsp.json, rsp.ndjson, rsp.csv, rsp.sqlite, rsp.xlsx):
+            source = events if adapter == rsp.json else lines
+            r = rsp.recipe("dates", rsp.output("days", one_row_per=source, columns={"day": source.day}))
+            for text, expected in (("0001-01-01", date.min), ("9999-12-31", date.max),
+                                   ("2000-02-29", date(2000, 2, 29)), ("1900-02-29", None),
+                                   ("0000-01-01", None), ("10000-01-01", None)):
+                for custom in (False, True):
+                    day = "/".join(reversed(text.split("-"))) if custom else text
+                    options = {"date_format": "DD/MM/YYYY"} if custom else {}
+                    row = {"id": "a", "day": day}
+                    data = json.dumps([row] if adapter == rsp.json else row)
+                    if adapter == rsp.csv:
+                        data = f"id,day\na,{day}\n"
+                    if adapter is rsp.sqlite:
+                        if custom:
+                            continue  # SQLite has no date format option.
+                        database = self.root / "events.db"
+                        with contextlib.closing(sqlite3.connect(database)) as connection:
+                            connection.execute("DROP TABLE IF EXISTS events")
+                            connection.execute("CREATE TABLE events (id TEXT, day TEXT)")
+                            connection.execute("INSERT INTO events VALUES (?, ?)", ("a", day))
+                            connection.commit()
+                        files = {"events": rsp.sqlite(database, table="events")}
+                    elif adapter is rsp.xlsx:
+                        support.workbook(self.root / "events.xlsx", [("id", "day"), ("a", day)])
+                        files = {"events": rsp.xlsx(self.root / "events.xlsx", sheet="Review", **options)}
+                    else:
+                        files = {"events": adapter(self.write("events", data), **options)}
+                    if expected:
+                        with rsp.run(r, files) as result:
+                            self.assertEqual(next(result.rows("days"))["day"], expected)
+                        continue
+                    for show in (False, True):
+                        policy = rsp.policy(diagnostic_values=show)
+                        report = r.validate(files, policy, data_checks="full")
+                        errors = [c["diagnostic"]["code"] for c in report["checks"] if c["diagnostic"]]
+                        self.assertIn("INVALID_VALUE", errors)
+                        destination = self.root / "failed"
+                        self.refused("INVALID_VALUE", rsp.run, r, files, policy, destination=destination)
+                        self.assertFalse(destination.exists())
+
+    def test_summary_order_survives_each_bundle_format(self):
+        lines = rsp.output("lines", one_row_per=items, columns={"z": items.id, "a": items.amount})
+        total = lines.a.sum()
+        summary = rsp.output("summary", one_row_per=lines.z, columns={
+            "double": total + total, "number": rsp.count(lines), "tot": total})
+        r = rsp.recipe("ordered", [lines, summary])
+        expected = ["z", "double", "number", "tot", "_status", "_reason"]
+        with rsp.run(r, self.files) as result:
+            rows = list(result.rows("summary"))
+            self.assertEqual(list(rows[0]), expected)
+            self.assertEqual(rows[0]["double"], Decimal("3.00"))
+        for fmt in ("csv", "arrow", "parquet"):
+            folder = self.root / fmt
+            with rsp.run(r, self.files, destination=folder, bundle_format=fmt):
+                pass
+            got = rsp.read_bundle(folder)["summary"]
+            self.assertEqual(list(got[0]), expected)
+            self.assertEqual(got, rows)
+        written = json.loads(r.to_json())
+        self.assertEqual(written["outputs"][-1]["column_order"], ["double", "number", "tot"])
+        written["outputs"][-1]["aggregates"][0]["hidden"] = True
+        hidden = written["outputs"][-1]["aggregates"][0]["name"]
+        self.assertIn(hidden, written["outputs"][-1]["column_order"])
+        self.refused("INVALID_OUTPUT", rsp.Recipe.from_json, json.dumps(written))
+        for order in (["number"], ["double", "number", "number"], ["double", "number", "other"]):
+            doc = json.loads(r.to_json())
+            doc["outputs"][-1]["column_order"] = order
+            self.refused("INVALID_OUTPUT", rsp.Recipe.from_json, json.dumps(doc))
+
+    def test_a_recipe_without_a_column_order_keeps_its_own(self):
+        lines = rsp.output("lines", one_row_per=items, columns={"z": items.id, "a": items.amount})
+        total = lines.a.sum()
+        summary = rsp.output("summary", one_row_per=[lines.z, lines.a], columns={
+            "tot": total, "number": rsp.count(lines), "double": total + total})
+        r = rsp.recipe("ordered", [lines, summary])
+        document = json.loads(r.to_json())
+        self.assertNotIn("column_order", document["outputs"][-1])
+        with rsp.Recipe.from_json(json.dumps(document)) as opened:
+            self.assertEqual(opened.hash, r.hash)
+        folder = self.root / "kept"
+        with rsp.run(r, self.files, destination=folder):
+            pass
+        stored = json.loads((folder / "schema.json").read_text())
+        columns = [column["name"] for column in stored["tables"]["summary"]["columns"]]
+        self.assertEqual(columns, ["z", "a", "tot", "number", "double", "_status", "_reason"])
+        self.assertEqual(list(rsp.read_bundle(folder)["summary"][0]), columns)
+
+    def test_blank_lines_and_boolean_spelling(self):
+        class Flag(rsp.Record, identity="id"):
+            id = rsp.text()
+            active = rsp.boolean()
+
+        flags = rsp.source("flags", Flag)
+        r = rsp.recipe("flags", rsp.output("out", one_row_per=flags, columns={"active": flags.active}))
+        for end in ("", "\n"):
+            path = self.write("flags.csv", "id,active\na,true\nb,false" + end)
+            with rsp.run(r, {"flags": rsp.csv(path)}) as run:
+                self.assertEqual([row["active"] for row in run.rows("out")], [True, False])
+            for bad in ("a,True", "b,FALSE", "\na,true"):
+                self.write("flags.csv", "id,active\n" + bad + end)
+                with self.assertRaises(rsp.IresiphiError):
+                    rsp.run(r, {"flags": rsp.csv(path)})
+            line = '{"id":"1","amount":null}'
+            self.assertEqual(self.amounts(rsp.ndjson(self.write("rows", line + "\n\n" + end))), [None])
+            for bad in ("\n" + line, line + "\n\n" + line):
+                self.refused("INVALID_JSON", self.amounts, rsp.ndjson(self.write("rows", bad + end)))
 
     def test_each_file_type(self):
         self.assertEqual(self.amounts(rsp.csv(self.items)), [Decimal("1.50"), None])
@@ -80,11 +285,10 @@ class Files(unittest.TestCase):
         self.assertEqual(self.amounts(rsp.sqlite(database, table="stock")), [Decimal("1.50")])
 
     def test_columnar_sources_produce_the_csv_result(self):
-        try:
-            import pyarrow as pa
-            import pyarrow.parquet as pq
-        except ImportError:
+        if not installed("pyarrow"):
             self.skipTest("columnar dataframe coverage requires PyArrow")
+        import pyarrow as pa
+        import pyarrow.parquet as pq
 
         def rows(binding, policy=None):
             with rsp.run(recipe, {"items": binding}, policy) as result:
@@ -105,14 +309,23 @@ class Files(unittest.TestCase):
             snapshot = Path(binding["path"])
         self.assertFalse(snapshot.exists())
 
-        for module in ("pandas", "polars"):
-            with self.subTest(dataframe=module):
-                try:
-                    frame = table.to_pandas() if module == "pandas" else __import__(module).from_arrow(table)
-                except ImportError:
-                    continue
-                with rsp.arrow_table(frame) as binding:
-                    self.assertEqual(rows(binding), expected)
+    # One test for each library, so that a missing one is reported as a skip.
+    def test_a_pandas_frame_produces_the_csv_result(self):
+        self.check_frame("pandas", lambda pandas, table: table.to_pandas())
+
+    def test_a_polars_frame_produces_the_csv_result(self):
+        self.check_frame("polars", lambda polars, table: polars.from_arrow(table))
+
+    def check_frame(self, module, frame):
+        if not installed("pyarrow", module):
+            self.skipTest(f"{module} frame coverage requires PyArrow and {module}")
+        import pyarrow as pa
+        library = importlib.import_module(module)
+        table = pa.table({"amount": pa.array([Decimal("1.50"), None]), "id": ["1", "2"]})
+        with (rsp.arrow_table(frame(library, table)) as binding,
+              rsp.run(recipe, {"items": binding}) as result,
+              rsp.run(recipe, self.files) as expected):
+            self.assertEqual(list(result.rows("out")), list(expected.rows("out")))
 
     def test_postgres_rows_match_the_same_csv_recipe(self):
         socket = os.environ.get("IRESIPHI_TEST_POSTGRES_SOCKET")
@@ -301,6 +514,20 @@ class Files(unittest.TestCase):
         self.assertEqual(self.refused("INVALID_DECIMAL", rsp.run, recipe, {"items": bad}), where + fix)
         self.assertEqual(self.refused("INVALID_DECIMAL", rsp.run, recipe, {"items": bad}, rsp.policy(diagnostic_values=True)),
                          where + 'Found: {"amount":"ten"}\n' + fix)
+
+    def test_bundle_format_belongs_to_the_run(self):
+        missing = {"items": rsp.csv(self.root / "missing.csv")}
+        for value in (None, "csv", "parquet"):
+            self.refused("INVALID_POLICY", rsp.run, recipe, missing, {"output_format": value})
+
+    def test_any_access_list_disables_implicit_access(self):
+        self.assertEqual(self.amounts(self.files["items"], {}), [Decimal("1.50"), None])
+        for policy in (rsp.policy([]), rsp.policy(self.root, []), rsp.policy(allowed_read_uris=[]),
+                       rsp.policy(allowed_output_uris=[]), rsp.policy(allowed_database_targets=[]),
+                       rsp.policy(allowed_read_uris=["s3://example/in/"])):
+            self.refused("POLICY_DENIED", rsp.run, recipe, self.files, policy,
+                         destination=self.root / "denied")
+            self.assertFalse((self.root / "denied").exists())
 
     def test_a_policy_with_roots_decides_alone(self):
         inside = self.root / "allowed"

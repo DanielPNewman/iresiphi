@@ -157,6 +157,18 @@ fn group_columns(r: &Recipe, out: &Output, anchor_grain: &[String]) -> Vec<Json>
             "origins": origins(&value, r),
         }));
     }
+    if let Some(order) = &out.column_order {
+        let positions: std::collections::BTreeMap<_, _> = order
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (name.as_str(), i))
+            .collect();
+        columns[grain.len()..].sort_by_key(|column| {
+            positions
+                .get(column["name"].as_str().unwrap_or(""))
+                .copied()
+        });
+    }
     columns
 }
 

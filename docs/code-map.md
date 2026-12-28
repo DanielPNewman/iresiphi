@@ -331,3 +331,16 @@ are in [the comparison](measurements/tools.md).
 | Recipe format and hashes | [decision-08](spec/decision-08.md) |
 | Errors and checks | [decision-09](spec/decision-09.md) |
 | Limits, cancelling and delivery | [decision-13](spec/decision-13.md) |
+
+`scripts/ci/advisories.py` checks locked packages against crates.io and RustSec.
+Its failure cases are in `scripts/ci/test_advisories.py`.
+
+`scripts/third_party_notices.py` collects the texts from the release dependency
+graph and the Rust toolchain. `third_party/sources.json` pins the native and
+supplemental sources. Run the generator again after a dependency update.
+
+`scripts/ci/qualify.py` checks local evidence. `scripts/release/check_index.py`
+compares uploaded files with it. `scripts/ci/test_release.py` tests both.
+
+`scripts/release/replay.py` verifies an installed wheel against the separate
+two-workflow validation folder.

@@ -199,6 +199,21 @@ pub(super) fn check_outputs(r: &Recipe, faults: &mut Faults) {
 
 /// What a row of the output stands for: a detail record, a line or a group.
 fn check_grouping(r: &Recipe, out: &Output, subject: &str, faults: &mut Faults) {
+    if let Some(order) = &out.column_order {
+        let visible: BTreeSet<_> = out
+            .aggregates
+            .iter()
+            .filter(|a| !a.hidden)
+            .map(|a| &a.name)
+            .chain(out.computed.iter().map(|c| &c.name))
+            .collect();
+        if out.aggregates.is_empty()
+            || order.len() != visible.len()
+            || order.iter().collect::<BTreeSet<_>>() != visible
+        {
+            faults.fail(subject, error("INVALID_OUTPUT", "column_order must list each visible aggregate and computed column exactly once on a grouped output"));
+        }
+    }
     let names_parent =
         |rel: &Relationship| rel.to == out.anchor && rel.cardinality == Cardinality::OneToMany;
     // A relationship that could not be read may be the one.

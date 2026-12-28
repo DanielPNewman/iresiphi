@@ -92,7 +92,7 @@ Returns `{"kind": "date"}`.
 
 #### Usage Notes
 
-- Dates are business-local ISO-8601 `YYYY-MM-DD` dates (`0001-01-01` through `9999-12-31`).
+- Dates are business-local ISO-8601 `YYYY-MM-DD` dates (`0001-01-01` through `9999-12-31`), in every file format, in custom and native dates, and in literals. Any other date, such as one in year zero, fails with `INVALID_VALUE`.
 - Used by [`build.validity`](../builders/relationships.md#validity), [`build.period_match`](../builders/relationships.md#period_match), and [`build.valid_on`](../expressions/comparison-and-logic.md#valid_on).
 
 #### Example

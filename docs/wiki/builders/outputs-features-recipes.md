@@ -369,3 +369,13 @@ with iresiphi.Recipe(doc) as compiled:
 ### See Also
 
 - [`Recipe`](../classes/recipe.md) · [`source`](sources-and-schema.md#source) · [`relationship`](relationships.md#relationship) · [`output`](#output) · [`population`](populations-and-allocation.md#population)
+
+### Column order
+
+A line keeps the declared columns in order. A summary starts with grouping keys
+in key order, then its visible values in declaration order, then `_status` and
+`_reason`. The authoring helpers add `column_order` only when the values would
+otherwise move. It lists each visible aggregate and calculated name exactly once.
+Saved recipes without it retain their hash and put aggregates before calculations.
+Rebuilding a mixed summary can therefore change its hash. CSV, Arrow and Parquet
+bundles follow the schema. Reading an existing bundle uses its stored order.

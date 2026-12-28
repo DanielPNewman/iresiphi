@@ -78,7 +78,7 @@ impl Day {
         let day = (last as u32 & 0xff) * 10 + (last >> 8) as u32;
         let days = *DAYS.get(month as usize)?;
         let known = day.wrapping_sub(1) < days || (month, day) == (2, 29) && is_leap(year);
-        (known && other == 0).then_some(Self(year << 9 | month << 5 | day))
+        (year != 0 && known && other == 0).then_some(Self(year << 9 | month << 5 | day))
     }
 
     /// The date `days` after 1970-01-01, in the years 1 to 9999.
@@ -570,7 +570,8 @@ mod tests {
             for month in 0..=13 {
                 for day in 0..=32 {
                     let text = format!("{year}-{month:02}-{day:02}");
-                    let expected = chrono::NaiveDate::parse_from_str(&text, "%Y-%m-%d").is_ok();
+                    let expected = year != "0000"
+                        && chrono::NaiveDate::parse_from_str(&text, "%Y-%m-%d").is_ok();
                     let found = Day::parse(text.as_bytes());
                     assert_eq!(found.is_some(), expected, "{text}");
                     if let Some(found) = found {

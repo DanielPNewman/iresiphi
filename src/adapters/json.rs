@@ -31,6 +31,18 @@ pub(super) fn string_stop(bytes: &[u8], mut from: usize) -> usize {
         .map_or(bytes.len(), |at| from + at)
 }
 
+/// How many bytes the UTF-8 byte order mark takes at the start of a file: none in one without
+/// it. Some programs write the mark, and JSON has no place for it, so it is left out before
+/// the text is read. A second one is part of the text, and an error there.
+pub(super) fn mark_length(file: &[u8]) -> usize {
+    const MARK: &[u8] = b"\xEF\xBB\xBF";
+    if file.starts_with(MARK) {
+        MARK.len()
+    } else {
+        0
+    }
+}
+
 /// Bound nesting depth and token bytes before any parser allocates. A string's
 /// token is its raw content between the quotes, escapes included; any other
 /// token is a run of bytes between structural characters and whitespace.
@@ -128,6 +140,7 @@ pub(super) fn json_pointer_tokens(pointer: &str) -> Result<Vec<String>> {
 pub(super) fn raw_json_lookup<'a>(
     root: &'a serde_json::value::RawValue,
     pointer: &str,
+    null_supplies_children: bool,
 ) -> Result<Option<&'a serde_json::value::RawValue>> {
     let mut current = root;
     for token in json_pointer_tokens(pointer)? {
@@ -160,7 +173,7 @@ pub(super) fn raw_json_lookup<'a>(
                     None => return Ok(None),
                 }
             }
-            Some(b'n') => return Ok(None),
+            Some(b'n') => return Ok(null_supplies_children.then_some(current)),
             _ => {
                 return Err(err(
                     "INVALID_VALUE",

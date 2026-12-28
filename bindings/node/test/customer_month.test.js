@@ -36,7 +36,9 @@ test('shared customer/month golden: population, allocation, totals and conservat
     assert.deepEqual(normalize(result.manifest.allocations), golden.expected.allocations);
     for (const [name, expected] of Object.entries(golden.expected.tables)) {
       assert.deepEqual(normalize(result.schema(name)), golden.expected.schema[name].columns);
-      const plain = expected.map(row => Object.fromEntries(Object.entries(row).map(([key, v]) => [key, v.kind === 'null' ? null : v.kind === 'int64' ? BigInt(v.value) : v.value])));
+      for (const row of result.batch(name))
+        assert.deepEqual(Object.keys(row), golden.expected.schema[name].columns.map(c => c.name));
+      const plain = expected.map(row => Object.fromEntries(golden.expected.schema[name].columns.map(({name: key}) => [key, row[key]]).map(([key, v]) => [key, v.kind === 'null' ? null : v.kind === 'int64' ? BigInt(v.value) : v.value])));
       assert.deepEqual(sorted(result.batch(name).map(row => JSON.stringify(row, (_, v) => typeof v === 'bigint' ? `${v}n` : v))),
         sorted(plain.map(row => JSON.stringify(row, (_, v) => typeof v === 'bigint' ? `${v}n` : v))));
     }

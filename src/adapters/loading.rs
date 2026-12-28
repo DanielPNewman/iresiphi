@@ -21,6 +21,8 @@ use std::sync::atomic::AtomicBool;
 
 /// One source's read.
 pub(super) struct Load {
+    /// Only reported after every source has passed its existing read checks.
+    pub(super) absent: Option<Error>,
     pub(super) rows: HeldRows,
     pub(super) read: SourceRead,
     /// The fingerprint of each file, when `read` was made without them.
@@ -196,6 +198,7 @@ impl SourceReader<'_> {
             remote: None,
         };
         Ok(Load {
+            absent: None,
             rows,
             read,
             late: Vec::new(),

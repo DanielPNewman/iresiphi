@@ -20,8 +20,8 @@ Name the file a source is read from, or a list of files. `json` also reads [JSON
 ### Syntax
 
 ```python
-iresiphi.json(path, *, date_format=None, timestamp_format=None, timezone=None, number_format=None)
-iresiphi.ndjson(path, *, date_format=None, timestamp_format=None, timezone=None, number_format=None)
+iresiphi.json(path, *, allow_absent_fields=None, date_format=None, timestamp_format=None, timezone=None, number_format=None)
+iresiphi.ndjson(path, *, allow_absent_fields=None, date_format=None, timestamp_format=None, timezone=None, number_format=None)
 iresiphi.csv(path, *, header_row=None, encoding=None, delimiter=None, quote=None,
              null_tokens=None, leave_out=None, date_format=None, timestamp_format=None,
              timezone=None, number_format=None)
@@ -108,7 +108,7 @@ iresiphi.snowflake(config, *, profile, database, table, schema="PUBLIC")
   )
   ```
 
-- **`snowflake(config, *, profile, database, table, schema="PUBLIC")`**: Reads one Snowflake table through a named `profile` in a Snowflake CLI TOML file (`config`). `database` and `table` are required; `schema` defaults to `"PUBLIC"`. The TOML file and any key or token file it names must be under an allowed read root. See [Snowflake sources](../../snowflake.md).
+- **`snowflake(config, *, profile, database, table, schema="PUBLIC")`**: Reads one Snowflake table through a named `profile` in a Snowflake CLI TOML file (`config`). `database` and `table` are required; `schema` defaults to `"PUBLIC"`. The TOML file and any key or token file it names must be under an allowed read root. See [Snowflake sources](../../snowflake.md). The PyPI wheels have no Snowflake connector.
 
   ```python
   txns = rsp.snowflake(
@@ -143,10 +143,10 @@ iresiphi.build.binding(
 
 | Adapter | Required Settings | Optional Settings | Notes |
 | --- | --- | --- | --- |
-| `"json"` | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format` ([below](#dates-and-numbers)), `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Rejects duplicate JSON keys (`DUPLICATE_JSON_KEY`). Use `array="/..."` on [`source`](sources-and-schema.md#source) for nested arrays and `header=True` on [`field`](sources-and-schema.md#field) for header fields. |
-| `"ndjson"` | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | One JSON value on each line, and each line is a row. Give the source no `array` or `header`; `nested` starts from `""`. Blank lines may only end the file, and a value may not be split over lines (`INVALID_JSON`, with the line). Evidence locates a record as `line:2`. |
-| `"csv"` | *(none)* | `header_row` (`int`, the line of the column names, default 1), `encoding` (`str`, default UTF-8), `leave_out` ([below](#rows-that-are-not-records)), `delimiter` (`str`, e.g. `","`, `"\t"`), `quote` (`str`), `null_tokens` (`list[str]`, e.g. `["NULL", "\\N"]`; default `["\\N"]`), `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Header names must match declared `field(path=...)`. An empty cell is null, except in a text field, where it is empty text unless `null_tokens` contains `""`. |
-| `"xlsx"` | `sheet` (`str`, exact worksheet name, or `int`, 1-based position among the worksheets) or `range` (`str`, exact name of a named range or Excel table), or both; `header_row` (`int`, 1-based row of the column headers, counted from the top of the `range` if there is one) | `decimal_quantization` (`{field: {"scale": 0..38, "rounding": ...}}`), `excel_dates` (`list[str]` of date/timestamp field names), `leave_out`, `date_format`, `timestamp_format`, `timezone`, `number_format` (for text cells or offset-free timestamps), `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Formulas are **never** evaluated; formula cells require an unambiguous stored cached value (`FORMULA_CACHE_MISSING` / `FORMULA_CACHE_UNCERTAIN`). Error cells fail with `XLSX_CELL_ERROR`. |
+| `"json"` | *(none)* | `allow_absent_fields` (`list[str]`, nullable fields that this delivery may lack), `date_format`, `timestamp_format`, `timezone`, `number_format` ([below](#dates-and-numbers)), `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Rejects duplicate JSON keys (`DUPLICATE_JSON_KEY`). Use `array="/..."` on [`source`](sources-and-schema.md#source) for nested arrays and `header=True` on [`field`](sources-and-schema.md#field) for header fields. A UTF-8 byte order mark at the start of a file is left out, and is still part of its fingerprint. |
+| `"ndjson"` | *(none)* | `allow_absent_fields` (`list[str]`), `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | One JSON value on each line, and each line is a row. Give the source no `array` or `header`; `nested` starts from `""`. Blank lines may only end the file, and a value may not be split over lines (`INVALID_JSON`, with the line). Evidence locates a record as `line:2`. A UTF-8 byte order mark may start the file, as in `"json"`, but not another line. |
+| `"csv"` | *(none)* | `header_row` (`int`, the line of the column names, default 1), `encoding` (`str`, default UTF-8), `leave_out` ([below](#rows-that-are-not-records)), `delimiter` (`str`, e.g. `","`, `"\t"`), `quote` (`str`), `null_tokens` (`list[str]`, e.g. `["NULL", "\\N"]`; default `["\\N"]`), `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Header names must match declared `field(path=...)`. An empty cell is null, except in a text field, where it is empty text unless `null_tokens` contains `""`. Any other data cell that starts with two backslashes loses one, so `\\server` reads as `\server`. |
+| `"xlsx"` | `sheet` (`str`, exact worksheet name, or `int`, 1-based position among the worksheets) or `range` (`str`, exact name of a named range or Excel table), or both; `header_row` (`int`, 1-based row of the column headers, counted from the top of the `range` if there is one) | `decimal_quantization` (`{field: {"scale": 0..38, "rounding": ...}}`), `excel_dates` (`list[str]` of date/timestamp field names; a timestamp is rounded to the millisecond), `leave_out`, `date_format`, `timestamp_format`, `timezone`, `number_format` (for text cells or offset-free timestamps), `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Formulas are **never** evaluated; formula cells require an unambiguous stored cached value (`FORMULA_CACHE_MISSING` / `FORMULA_CACHE_UNCERTAIN`). Error cells fail with `XLSX_CELL_ERROR`. |
 | `"sqlite"` | `table` (`str`, ordinary rowid table name) | `timezone` (for offset-free timestamp text) | Views, virtual tables, and `WITHOUT ROWID` tables are rejected (`INVALID_BINDING`). Multiple sources pointing to the same SQLite file share one immutable read snapshot. |
 | `"parquet"` *(experimental)* | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Parquet file(s) with flat column projection. Local columnar reads hold the encoded file once; record fallback copies it once more while decoding. See [support matrix](../../support.md#parquet-and-arrow-limits). |
 | `"arrow"` *(experimental)* | *(none)* | `date_format`, `timestamp_format`, `timezone`, `number_format`, `prefix` (`bool`) or `storage` (`{"prefix": bool}`) for cloud URIs | Arrow IPC file(s) or streams with flat column projection. Also used by `arrow_table(...)`. |
@@ -192,11 +192,19 @@ rsp.json([fetch(f"weeks/{week}") for week in weeks])  # several documents as one
 - The recipe does not change, so neither does its hash.
 - Only `json` does this. Write CSV, NDJSON and Excel contents to a file.
 
+### JSON fields that a delivery leaves out
+
+A nullable field that no record of a JSON or NDJSON source has stops the run with `INVALID_PROJECTION`, because a renamed key would otherwise read as null everywhere. One record in any file of the source is enough, and an explicit `null` anywhere on the path counts. A source without records passes.
+
+When a delivery leaves a field out on purpose, name it on the binding: `rsp.json(path, allow_absent_fields="discount")`, or a list of names. Each must be a different nullable field of the source, or the binding is refused with `INVALID_BINDING`. The list belongs to the delivery, so the recipe and its hash stay the same.
+
 ### CSV text above the header, and other encodings
 
 `header_row` is the line of the file that holds the column names, counted from 1 as a text editor does. Nothing above it is read, so a title may hold anything. A record's evidence counts on from there: with `header_row=4`, the first record is `record:5`.
 
 `encoding` is a name from the [WHATWG list](https://encoding.spec.whatwg.org/#names-and-labels), such as `"windows-1252"`, `"iso-8859-15"`, `"shift_jis"` or `"utf-16"`. The file is refused when it holds bytes that the encoding has no character for, or starts with the byte order mark of another one. `"utf-16"` needs that mark; without it, use `"utf-16le"` or `"utf-16be"`. Many wrong encodings still give readable text with the wrong accents, so check a few names after you declare one. The text may take up to `limits.file_bytes` once it is UTF-8.
+
+CSV counts a blank line outside quotes as one empty field, also at the end of the file. Unless `leave_out` skips it, it adds a record in a file with one column and fails the width check in a wider one. The line ending of the last record adds nothing. CSV booleans are lowercase `true` or `false`. NDJSON ignores blank lines at the end and refuses them before or between records.
 
 ### Rows that are not records
 
@@ -364,6 +372,24 @@ A runtime policy `dict`.
 
 - Policy never alters semantic results (output values, totals, or recipe hash); it only governs security boundaries, operational budgets, execution placement, and diagnostic/evidence verbosity.
 - All sources of a run are held in memory. When they take more than `limits["retained_bytes"]`, the run stops with `RESOURCE_LIMIT`; raise the limit for larger sources.
+
+### When naming a file gives access
+
+With all five access lists absent, a local binding grants access to its file and
+a destination grants access to its parent. Supplying any list disables both
+defaults. An empty list grants nothing. Remote access always needs an explicit
+entry. Choose the table format with `rsp.run(..., bundle_format="parquet")`.
+A policy containing `output_format` fails with `INVALID_POLICY`, even for null.
+
+| Python policy | Local access |
+| --- | --- |
+| `rsp.policy()` | Named inputs and destination |
+| `rsp.policy(read_roots=[])` | None |
+| `rsp.policy(read_roots="/in", output_roots=[])` | Read under /in only |
+| `rsp.policy(allowed_read_uris=[])` | None |
+| `rsp.policy(allowed_output_uris=[])` | None |
+| `rsp.policy(allowed_database_targets=[])` | None |
+| `rsp.policy([], "/out", allowed_read_uris=["s3://example/in/"])` | Write under /out, with remote reads under the named prefix |
 
 ### Example
 

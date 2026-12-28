@@ -668,12 +668,16 @@ function oneKind(what: string, values: AnyExpr[]): void {
 }
 
 /**
- * Whether a row resolved: "matched", "unmatched", "ambiguous" or "duplicate".
+ * Whether a row resolved: "matched", "unmatched", "ambiguous" or "duplicate", and for a
+ * summary row "matched", "unresolved" or "incomplete".
  *
  * `status(lines)` is the status of each row of the output `lines`, for use in `where`.
  * `status()` is the status of the row being written, for use in an output's `filter`
  * and in the columns of a summary.
- * A grouped row is "unresolved" when any of its rows did not resolve.
+ * A grouped row is "unresolved" when any of its rows did not resolve, and otherwise
+ * "incomplete" when a total left out a null.
+ * `status().equals('matched').not()` finds every row with a problem, whichever word it has.
+ * A word that a row cannot have is not an error, and finds none.
  */
 export function status(rows?: AnyOutput): Expr<'text'> {
   if (rows === undefined) return new Expr('text', {op: 'status'}, 'status()');
@@ -1059,7 +1063,7 @@ function outputOf(table: AnyOutput, what: string): Finished {
  * or the distinct values of columns of an earlier output. With columns, the output is a
  * summary: those columns come first, and each of `columns` is a total or is calculated
  * from totals, such as `lines.billed.sum().minus(lines.expected.sum())`. With `[]`, the
- * summary has one row for everything.
+ * summary has one row for everything, and none when there are no rows to summarise.
  */
 export function output<C extends Columns, P extends AnyRows | Expr<any> | readonly Expr<any>[]>(id: string, {
   oneRowPer, columns, eligible, filter, include = [],
@@ -1269,12 +1273,15 @@ function summary(id: string, keys: AnyExpr[], columns: Map<string, AnyExpr>, fil
   const isTotal = (value: AnyExpr) => value.declared.op === 'total' && sameScope(value.scope, group);
   for (const [name, value] of columns) if (isTotal(value)) measure(value.declared, name);
   const computed = [...columns].filter(([, value]) => !isTotal(value)).map(([name, value]) => ({name, expr: groupValue(value, name)}));
+  const ordered = [...columns.keys()];
+  const visible = aggregates.filter(a => !a.hidden).map(a => a.name).concat(computed.map(c => c.name));
+  const column_order = ordered.some((name, index) => visible[index] !== name) ? ordered : undefined;
   const kept = filter && groupValue(filter, 'filter');
   if (!aggregates.length) throw new TypeError(`${id} totals nothing; give it a column such as count(${lines.id})`);
   return {id, anchor: lines.anchor, uses: lines.uses, summarises: lines,
     columns: new Map([...names.map((name, at) => [name, keys[at]!] as const), ...columns]),
     declared: {
-      ...stated({id, anchor: fromSource ? lines.declared.anchor : lines.id, filter: kept, group_by: names, aggregates, computed,
+      ...stated({id, anchor: fromSource ? lines.declared.anchor : lines.id, filter: kept, group_by: names, aggregates, computed, column_order,
         eligibility: fromSource && lines.declared.eligibility}),
       // Every line column is kept, so that a row resolves here exactly when it does in the earlier output.
       columns: fromSource ? lines.declared.columns : keys.map(key => ({name: key.declared.field, expr: key.declared})),

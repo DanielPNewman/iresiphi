@@ -39,12 +39,13 @@ const files = {
   reasons: 'code,label\nd,damaged\nl,late\n',
 };
 const some = (...names) => Object.fromEntries(names.map(name => [name, files[name]]));
-const SIGNS = '31fe0abd41c927ee011d7ba7e215ef2e2934ec93f0eecc3cc575c5cfa19dc2b3';
-const QUOTIENTS = '4b16fb4622b98021a16b7033a332d7747dbf1d5192d43f6a64d1df4413a21d74';
+const SIGNS = '00eb64cc14819fbd10039d0df6c0f7fe8e1ff731183b9aa733f757e1f0bdd14e';
+const QUOTIENTS = '475eefce7fd9c825acb2d3914867dcaedb76752ed169300f53c5915a3e213fbe';
 const TEXTS = 'f9cb268fc45e782af780667703a6be409693fb63a2ffc3365a1506be5bca07cb';
 const KEYS = '34c73e870e08a79c73ff458245a4fdf2c52cf2ae67a63a0c5dddbaafd812e97d';
-const MEANS = '19bc60bcdcf3f034e1ec54be5928ed125527d77b46c5e06eb6c61820a477cdc6';
-const DATES = '9538ba665a2dd6fb55da9d36519430655a1cd9d534941521677b95a3ca5d9879';
+const MEANS = '49ee19208bba35818dfd429f52d8c14f57f78fb458e0df61c438fdaca448c084';
+const DATES = '07a1f8d7756a916349ecd2aba74be5833cfc6846bc25b4c288532c651b78e3ab';
+const WHOLE_ELEMENTS = '677046e681e59fcd00e1f3872815e186df8c671b1ecd864dbae33bed0f0b9952';
 /** Each line's price on the day it was sold. */
 const priced = () => lines.lookup(prices, {on: {sku: lines.sku}, when: rsp.validOn(lines.sold, prices.start, prices.end)});
 
@@ -463,6 +464,19 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
     const {out} = await collect(oneOutput(items, {order: items.order, amount: items.amount}), {items: JSON.stringify({orders: [
       {number: 'o1', items: [{id: '1', cost: '2.50'}, {id: '2', cost: '3'}]}, {number: 'o2', items: [{id: '1', cost: '4'}]}]})});
     assert.deepEqual(out.map(row => [row.order, row.amount]), [['o1', '2.50'], ['o1', '3'], ['o2', '4']]);
+  });
+
+  test('a list of plain values', async () => {
+    // tests/python_authoring.py makes the same recipe and expects the same hash.
+    const Whole = rsp.record({number: rsp.text({path: ''})}, {identity: 'number'});
+    const Named = rsp.record({number: rsp.text()}, {identity: 'number'});
+    for (const [record, layout] of [[Whole, {array: ''}], [Named, {array: '', fields: {number: ''}}], [Named, {nested: [['', {number: ''}]]}]]) {
+      const invoices = rsp.source('invoices', record, layout);
+      const recipe = oneOutput(invoices, {number: invoices.number});
+      assert.equal(recipe.hash, WHOLE_ELEMENTS);
+      const {out} = await collect(recipe, {invoices: '["INV-1", "INV-2"]'});
+      assert.deepEqual(out.map(row => [row.number, row._status]), [['INV-1', 'matched'], ['INV-2', 'matched']]);
+    }
   });
 });
 
