@@ -167,6 +167,7 @@ rsp.json(
 - A `string` is always a file path; pass in-memory JSON text as `Buffer.from(text)`.
 - An array is always read as multiple inputs; wrap a parsed JSON array document as `rsp.json([parsedArray])`.
 - Passing raw bytes (`Buffer.from(await res.arrayBuffer())`) preserves exact decimal digits and 64-bit integers (`JSON.parse` loses trailing zeros like `1.10` and rounds integers past `2^53`). `NaN` and `Infinity` are rejected.
+- A UTF-8 byte order mark at the start of a file or of raw bytes is left out, and is still part of the fingerprint.
 - Input buffers are copied when bound; duplicate JSON object keys fail with `DUPLICATE_JSON_KEY`.
 
 #### Example
@@ -197,7 +198,7 @@ rsp.ndjson(path: Files, formats?: Formats & {allowAbsentFields?: string[]}): Bin
 - **`formats`** *(optional)*: [`Formats`](#formats).
 - **`formats.allowAbsentFields`** *(optional)*: Names of nullable fields that no record needs to have.
 
-Do not set `array` or `header` on `source()` for NDJSON (for `nested`, start from `''`). Blank lines are allowed only at the end of the file; multi-line values fail with `INVALID_JSON`.
+Do not set `array` or `header` on `source()` for NDJSON (for `nested`, start from `''`). Blank lines are allowed only at the end of the file; multi-line values fail with `INVALID_JSON`. A UTF-8 byte order mark may start the file, but not another line.
 
 #### Example
 
@@ -248,7 +249,7 @@ rsp.xlsx(
 - **`options.range`** *(required unless `sheet` is set)*: Exact name of a defined name (named range) or Excel table. Only cells inside the range are read, and `headerRow` counts from its first row.
 - **`options.headerRow`** *(optional, default `1`)*: 1-based header row index.
 - **`options.decimalQuantization`** *(optional)*: Explicit `{scale: 0..38, rounding}` rule required for any `decimal()` field stored in binary Excel numeric cells (otherwise fails with `XLSX_QUANTIZATION_REQUIRED`).
-- **`options.excelDates`** *(optional)*: List of `date()` or `timestamp()` field names stored as Excel serial date numbers (timestamp serials also require `timezone`).
+- **`options.excelDates`** *(optional)*: List of `date()` or `timestamp()` field names stored as Excel serial date numbers (timestamp serials also require `timezone`, and are rounded to the millisecond).
 - **`options.leaveOut`** *(optional)*: Non-record row filter ([`LeaveOut`](#leaveout)).
 - **`options.dateFormat`, `timestampFormat`, `timezone`, `numberFormat`** *(optional)*: Parsing rules for text cells or offset-free timestamps ([`Formats`](#formats)).
 
@@ -446,7 +447,7 @@ rsp.inspect(
 | `rows`, `left_out` | Record count (`bigint`) and count of rows skipped by `leaveOut`. |
 | `columns` | Array of `ColumnContents`: `name`, `reads_as` (ordered `Reading[]` with `{type, date_format?, number_format?, excel_dates?, decimal_quantization?}`), `nearly` (type matching >= 80% when only text reads all), `stored` (storage-class counts, omitted for CSV), `blank`, `distinct`, and optional `samples`. |
 | `key` | `{unique, repeated, blank, places}` when every column of `settings.key` exists on the table. |
-| `notes` | Warnings (`POSSIBLE_TOTAL`, `HEADER_ROW`, `DUPLICATE_HEADER`, `ONE_COLUMN`, `BLANK_LINE`, `UNEVEN_ROW`, `COLUMN_NOT_IN_EVERY_FILE`, `MISSING_ARRAY`, `FORMULA_CACHE_UNCERTAIN`, `SCHEMA_ONLY`), each with `{code, message, remediation, places?}`. |
+| `notes` | Warnings (`POSSIBLE_TOTAL`, `HEADER_ROW`, `DUPLICATE_HEADER`, `ONE_COLUMN`, `BLANK_LINE`, `UNEVEN_ROW`, `AMBIGUOUS_NUMBER`, `COLUMN_NOT_IN_EVERY_FILE`, `MISSING_ARRAY`, `FORMULA_CACHE_UNCERTAIN`, `SCHEMA_ONLY`), each with `{code, message, remediation, places?}`. |
 
 #### Example
 
@@ -459,6 +460,8 @@ const [table] = found.tables;
 for (const column of table.columns) console.log(column.name, column.reads_as);
 console.log(table.key?.unique, table.notes);
 ```
+
+A comma in `1,234` can mark thousands or decimals. When every value with a comma can be read both ways and none has another separator, the thousands reading comes first and an `AMBIGUOUS_NUMBER` note says that the two differ by a factor of 1000. Ask whoever sent the file which is right. A `numberFormat` in the binding settles it when it reads the values and is for the whole file or for a field with the name of the column.
 
 ---
 

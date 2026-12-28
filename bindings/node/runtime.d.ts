@@ -4,8 +4,8 @@ export type Scalar = null | boolean | string | bigint;
 export type Data = null | boolean | string | number | bigint | Data[] | {[key: string]: Data};
 /** Integer metadata in returned records is bigint too. */
 export type RecordData = {[key: string]: unknown};
-/** JSON held in memory, as `json` makes it. `refused` says why a value could not be written as JSON. */
-export type InMemory = {memory: Uint8Array; listed?: boolean} | {refused: string};
+/** JSON held in memory, as `json` makes it. `refused` says why a value could not be written as JSON, and `remediation` what to do instead. */
+export type InMemory = {memory: Uint8Array; listed?: boolean} | {refused: string; remediation?: string};
 export interface Binding {path: string | InMemory | readonly (string | InMemory)[]; adapter: 'json' | 'ndjson' | 'csv' | 'xlsx' | 'sqlite' | 'arrow' | 'parquet' | 'postgres' | 'snowflake'; settings?: {[key: string]: Data}}
 export type Bindings = {[source: string]: Binding};
 /** What a run may use, and how. Without roots it may read the files it is given and write to its destination. */
@@ -82,7 +82,7 @@ export interface ColumnContents {
   /** A few of the values, where the policy sets `diagnostic_values`. */
   samples?: string[];
 }
-/** Something a run would refuse, or might take for a record, and the setting for it. */
+/** Something a run would refuse or might misread, and the setting for it. */
 export interface Note {code: string; message: string; remediation: string; places?: string[]}
 export interface TableContents {
   sheet?: string; table?: string;

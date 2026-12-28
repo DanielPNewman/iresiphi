@@ -5,7 +5,7 @@ use iresiphi::{
 };
 use napi::{
     Env, JsString, Task,
-    bindgen_prelude::{AsyncTask, Uint8Array},
+    bindgen_prelude::{AsyncTask, ObjectFinalize, Uint8Array},
 };
 use napi_derive::napi;
 use serde_json::{Value, json};
@@ -186,10 +186,126 @@ pub struct RunTask {
     access: Access,
     cancel: CancellationToken,
 }
+/// Keep rows on the worker's heap. Only a requested slice crosses into JavaScript.
+#[napi(custom_finalize)]
+pub struct NativeReport {
+    report: Option<iresiphi::RunReport>,
+    cap: u32,
+    /// How many bytes of the rows the JavaScript engine was told about.
+    told: i64,
+}
+
+impl NativeReport {
+    fn open(&self) -> napi::Result<&iresiphi::RunReport> {
+        self.report
+            .as_ref()
+            .ok_or_else(|| napi::Error::from_reason("Run is closed"))
+    }
+
+    /// Tell the JavaScript engine how much memory the rows take. It sees only a small handle,
+    /// and would not look for handles that nobody uses before the memory is full.
+    fn tell(&mut self, mut env: Env) -> napi::Result<()> {
+        // Of a run that wrote a bundle, the manifest gives the size that the rows would have.
+        let held = self.report.as_ref().filter(|run| !run.tables.is_empty());
+        let bytes = held.and_then(|run| run.manifest["retained_result_bytes"].as_i64());
+        let bytes = bytes.unwrap_or(0);
+        env.adjust_external_memory(bytes - self.told)?;
+        self.told = bytes;
+        Ok(())
+    }
+}
+
+impl ObjectFinalize for NativeReport {
+    fn finalize(mut self, env: Env) -> napi::Result<()> {
+        self.report = None;
+        self.tell(env)
+    }
+}
+
+#[napi]
+impl NativeReport {
+    // Release the rows at once, even if the handle is only collected later.
+    #[napi]
+    pub fn close(&mut self, env: Env) -> napi::Result<()> {
+        self.report = None;
+        self.tell(env)
+    }
+
+    #[napi(getter)]
+    pub fn run_id(&self) -> napi::Result<String> {
+        Ok(self.open()?.run_id.clone())
+    }
+    #[napi(getter)]
+    pub fn status(&self) -> napi::Result<String> {
+        Ok(self.open()?.status.as_str().to_owned())
+    }
+    #[napi(getter)]
+    pub fn cap(&self) -> u32 {
+        self.cap
+    }
+    #[napi]
+    pub fn outputs(&self) -> napi::Result<Vec<String>> {
+        Ok(self.open()?.tables.keys().cloned().collect())
+    }
+    #[napi]
+    pub fn metadata(&self) -> napi::Result<String> {
+        Ok(self.open()?.manifest.to_string())
+    }
+    #[napi]
+    pub fn diagnostics(&self) -> napi::Result<String> {
+        Ok(json!(self.open()?.diagnostics).to_string())
+    }
+    #[napi]
+    pub fn first_error(&self) -> napi::Result<String> {
+        let errors = &self.open()?.diagnostics;
+        Ok(json!(
+            errors
+                .iter()
+                .find(|e| e.severity.as_str() == "error")
+                .or_else(|| errors.first())
+        )
+        .to_string())
+    }
+    #[napi]
+    pub fn schema(&self, name: String) -> napi::Result<String> {
+        Ok(self.open()?.manifest["schema"][&name]["columns"].to_string())
+    }
+    #[napi]
+    pub fn count(&self, name: String) -> napi::Result<String> {
+        let report = self.open()?;
+        Ok(envelope(
+            report
+                .tables
+                .get(&name)
+                .map(|rows| json!(rows.len()))
+                .ok_or_else(|| iresiphi::engine::missing_table(&name, &report.manifest)),
+        ))
+    }
+    #[napi]
+    pub fn slice(&self, name: String, offset: f64, size: u32) -> napi::Result<String> {
+        let report = self.open()?;
+        let Some(rows) = report.tables.get(&name) else {
+            return Ok(envelope(Err(iresiphi::engine::missing_table(
+                &name,
+                &report.manifest,
+            ))));
+        };
+        let start = (offset as usize).min(rows.len());
+        let end = (start + size.min(self.cap) as usize).min(rows.len());
+        Ok(envelope(Ok(json!(&rows[start..end]))))
+    }
+    #[napi]
+    pub fn evidence(&self, kind: String) -> napi::Result<String> {
+        Ok(envelope(
+            self.open()?.evidence_of(&kind).map(|rows| json!(rows)),
+        ))
+    }
+}
+
 impl Task for RunTask {
-    type Output = String;
-    type JsValue = JsString;
-    fn compute(&mut self) -> napi::Result<String> {
+    type Output = NativeReport;
+    type JsValue = NativeReport;
+    fn compute(&mut self) -> napi::Result<NativeReport> {
         let context = ExecutionContext::default();
         let Access {
             bindings,
@@ -207,10 +323,15 @@ impl Task for RunTask {
             ),
             None => context.run(&self.recipe, bindings, policy, &self.cancel),
         };
-        Ok(serde_json::to_string(&report).map_err(|e| napi::Error::from_reason(e.to_string()))?)
+        Ok(NativeReport {
+            report: Some(report),
+            cap: policy.limits.batch_rows.clamp(1, 8192) as u32,
+            told: 0,
+        })
     }
-    fn resolve(&mut self, env: Env, output: String) -> napi::Result<JsString> {
-        env.create_string(&output)
+    fn resolve(&mut self, env: Env, mut output: NativeReport) -> napi::Result<NativeReport> {
+        output.tell(env)?;
+        Ok(output)
     }
 }
 #[napi]
