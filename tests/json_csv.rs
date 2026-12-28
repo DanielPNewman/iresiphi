@@ -1735,23 +1735,32 @@ fn old_parquet_timestamps_are_read_past_a_wrong_number_of_records() {
 
 /// The Parquet `file` with no values in the first page of each column of the second row group,
 /// which has two there, so that a reader goes on with the next page.
-fn with_empty_pages(mut file: Vec<u8>) -> Vec<u8> {
+fn with_empty_pages(mut file: Vec<u8>, pages: usize) -> Vec<u8> {
+    use parquet::file::metadata::{PageIndexPolicy, ParquetMetaDataReader};
     let bytes = bytes::Bytes::copy_from_slice(&file);
-    let metadata = parquet::file::metadata::ParquetMetaDataReader::new().parse_and_finish(&bytes);
-    for column in metadata.unwrap().row_group(1).columns() {
-        // The header has the kind of the page, its two sizes, and then the number of values.
-        let mut at = column.data_page_offset() as usize;
-        assert_eq!(file[at..at + 2], [0x15, 0]);
-        at += 2;
-        for _size in 0..2 {
-            at += 1;
-            while file[at] >= 0x80 {
+    let metadata = ParquetMetaDataReader::new()
+        .with_page_index_policy(PageIndexPolicy::Required)
+        .parse_and_finish(&bytes)
+        .unwrap();
+    let index = metadata
+        .offset_index()
+        .expect("the writer keeps an offset index");
+    for column in &index[1] {
+        for location in column.page_locations().iter().take(pages) {
+            // The header has the kind of the page, its two sizes, and then the number of values.
+            let mut at = location.offset as usize;
+            assert_eq!(file[at..at + 2], [0x15, 0]);
+            at += 2;
+            for _size in 0..2 {
+                at += 1;
+                while file[at] >= 0x80 {
+                    at += 1;
+                }
                 at += 1;
             }
-            at += 1;
+            assert_eq!(file[at..at + 3], [0x2c, 0x15, 4]);
+            file[at + 2] = 0;
         }
-        assert_eq!(file[at..at + 3], [0x2c, 0x15, 4]);
-        file[at + 2] = 0;
     }
     file
 }
@@ -1767,7 +1776,7 @@ fn old_parquet_timestamps_are_read_past_a_page_without_values() {
     let fields = json!({"id": string("id"),
         "at": {"path": "at", "data_type": {"kind": "timestamp"}, "nullable": true}});
     let read = |times: &[Option<(i32, u64)>]| {
-        let file = with_empty_pages(int96_file_with(times, None, properties()));
+        let file = with_empty_pages(int96_file_with(times, None, properties()), 1);
         let one = One::new("parquet", &file, None, fields.clone());
         one.setting("timezone", json!("UTC")).read()
     };
@@ -1781,6 +1790,33 @@ fn old_parquet_timestamps_are_read_past_a_page_without_values() {
         error.message.contains("record 5, column at has"),
         "{error:?}"
     );
+}
+
+#[test]
+fn old_parquet_timestamps_are_read_past_two_pages_without_values_at_the_end() {
+    let properties = || {
+        let properties = parquet::file::properties::WriterProperties::builder();
+        let properties = properties.set_dictionary_enabled(false);
+        let properties = properties.set_write_batch_size(1);
+        properties.set_data_page_row_count_limit(2)
+    };
+    let fields = json!({"id": string("id"),
+        "at": {"path": "at", "data_type": {"kind": "timestamp"}, "nullable": true}});
+    // The last row group has 7 records in pages of 2. Its first two pages are blanked, so the
+    // records in them are gone, and the 3 left are read after them: 1 + 3 records in all.
+    let times = vec![Some((0, 0)); 7];
+    let mut bad = times.clone();
+    bad[6] = Some((2_932_896, 0));
+    let read = |times: &[Option<(i32, u64)>]| {
+        let file = with_empty_pages(int96_file_with(times, None, properties()), 2);
+        let one = One::new("parquet", &file, None, fields.clone());
+        let mut one = one.setting("timezone", json!("UTC"));
+        one.policy.limits.batch_rows = 2;
+        one.read()
+    };
+    assert_eq!(read(&times).unwrap().len(), 4);
+    let error = read(&bad).unwrap_err();
+    assert_eq!(error.code, "INVALID_TIMESTAMP", "{error:?}");
 }
 
 #[test]

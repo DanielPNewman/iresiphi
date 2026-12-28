@@ -7,13 +7,52 @@ use crate::model::*;
 use arrow_schema::{DataType, Schema, TimeUnit};
 use bytes::Bytes;
 use parquet::basic::Type as Physical;
+use parquet::column::page::{Page, PageMetadata, PageReader};
 use parquet::column::reader::{ColumnReader, ColumnReaderImpl, get_column_reader};
 use parquet::data_type::{Int96, Int96Type};
+use parquet::errors::Result as ParquetResult;
 use parquet::file::{metadata::ParquetMetaData, serialized_reader::SerializedPageReader};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{ops::Range, sync::Arc};
 
 const EPOCH_JULIAN_DAY: i128 = 2_440_588;
 const NANOS_OF_DAY: i128 = 86_400_000_000_000;
+
+/// The pages of a column chunk, which says when it has no more of them.
+struct Pages {
+    inner: SerializedPageReader<Bytes>,
+    exhausted: Arc<AtomicBool>,
+}
+
+impl Iterator for Pages {
+    type Item = ParquetResult<Page>;
+    fn next(&mut self) -> Option<Self::Item> {
+        let page = self.inner.next();
+        if page.is_none() {
+            self.exhausted.store(true, Ordering::Relaxed);
+        }
+        page
+    }
+}
+
+impl PageReader for Pages {
+    fn get_next_page(&mut self) -> ParquetResult<Option<Page>> {
+        let page = self.inner.get_next_page()?;
+        if page.is_none() {
+            self.exhausted.store(true, Ordering::Relaxed);
+        }
+        Ok(page)
+    }
+    fn peek_next_page(&mut self) -> ParquetResult<Option<PageMetadata>> {
+        self.inner.peek_next_page()
+    }
+    fn skip_next_page(&mut self) -> ParquetResult<()> {
+        self.inner.skip_next_page()
+    }
+    fn at_record_boundary(&mut self) -> ParquetResult<bool> {
+        self.inner.at_record_boundary()
+    }
+}
 
 /// The 96-bit timestamps of one column, which are looked at as its batches are read, so that a
 /// fault in an earlier record comes first and no more is decoded than what is read.
@@ -27,6 +66,8 @@ pub(super) struct Int96Column {
     /// The open row group. It is read to its end, as the Parquet reader does, and not to the
     /// number of records that the metadata gives, which can be wrong.
     reader: Option<ColumnReaderImpl<Int96Type>>,
+    /// Whether the pages of the open row group are all read.
+    exhausted: Arc<AtomicBool>,
     /// Whether the last read gave fewer records than it was asked for.
     was_short: bool,
     /// How many records were looked at.
@@ -63,6 +104,7 @@ impl Int96Column {
             unit,
             groups,
             reader: None,
+            exhausted: Arc::new(AtomicBool::new(false)),
             was_short: false,
             seen: 0,
         })
@@ -85,10 +127,12 @@ impl Int96Column {
             let read = reader.read_records(most, Some(&mut levels), None, &mut values);
             let (read, ..) = read.map_err(|_| broken())?;
             // A page without values stops a read too, and the Parquet reader then tries again.
-            // Only two such reads after each other are the end.
+            // Two such reads after each other end the chunk when no page is left, or else the
+            // row group is the last and the reader has to go on to the next page of it.
             let ended = read == 0 && self.was_short;
             self.was_short = read < most;
-            if ended {
+            let more_groups = self.groups.len() > 0;
+            if ended && (more_groups || self.exhausted.load(Ordering::Relaxed)) {
                 self.reader = None;
             }
             if read == 0 {
@@ -114,13 +158,19 @@ impl Int96Column {
         let records = usize::try_from(group.num_rows()).map_err(|_| broken())?;
         let chunk = group.column(self.leaf);
         let pages = SerializedPageReader::new(Arc::clone(&self.file), chunk, records, None);
-        let pages = Box::new(pages.map_err(|_| broken())?);
+        let exhausted = Arc::new(AtomicBool::new(false));
+        let pages = Pages {
+            inner: pages.map_err(|_| broken())?,
+            exhausted: Arc::clone(&exhausted),
+        };
+        let pages = Box::new(pages);
         let ColumnReader::Int96ColumnReader(reader) =
             get_column_reader(chunk.column_descr_ptr(), pages)
         else {
             return Err(broken());
         };
         self.reader = Some(reader);
+        self.exhausted = exhausted;
         self.was_short = false;
         Ok(())
     }
