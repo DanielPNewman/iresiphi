@@ -250,11 +250,13 @@ impl<'u> Lines<'_, 'u> {
     }
     pub(super) fn record(&mut self, kind: Record, record: impl Serialize) -> Result<()> {
         let item = self.encoder.record(kind, &record)?;
-        let exceeds = self.recorded.add(item.bytes());
+        let exceeds = self.recorded.add(item.spent());
         self.items.push(item);
         if exceeds {
             // Writing what is recorded up to here fails first, with the exact size.
-            return Err(evidence_budget("evidence exceeds limits.output_bytes"));
+            return Err(evidence_budget(
+                "evidence exceeds limits.output_bytes or limits.retained_bytes",
+            ));
         }
         Ok(())
     }

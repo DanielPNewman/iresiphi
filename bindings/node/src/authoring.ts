@@ -689,7 +689,7 @@ function oneKind(what: string, values: AnyExpr[]): void {
  * A grouped row is "unresolved" when any of its rows did not resolve, and otherwise
  * "incomplete" when a total left out a null.
  * `status().equals('matched').not()` finds every row with a problem, whichever word it has.
- * A word that a row cannot have is not an error, and finds none.
+ * A word that a row cannot have finds none, and gives an `IMPOSSIBLE_STATUS` warning.
  */
 export function status(rows?: AnyOutput): Expr<'text'> {
   if (rows === undefined) return new Expr('text', {op: 'status'}, 'status()');

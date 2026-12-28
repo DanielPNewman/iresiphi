@@ -328,7 +328,9 @@ rsp.status(rows?: AnyOutput): Expr<'text'>
 - `rsp.status(output)`: status of each row of `output` inside `where` when summarizing `output`.
 - `rsp.status()`: status of the row being written inside an output's `filter` or summary columns.
 
-Values: `'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, `'incomplete'` (window/summary rows), `'unresolved'` (grouped outputs). To find every row with a problem, write `rsp.status().equals('matched').not()`. Comparing with a word that the row cannot have, such as `'unresolved'` for a row of a source or `'Unmatched'` with a capital, is not an error: it finds no rows.
+Values: `'matched'`, `'unmatched'`, `'ambiguous'`, `'duplicate'`, `'incomplete'` (window/summary rows), `'unresolved'` (grouped outputs). To find every row with a problem, write `rsp.status().equals('matched').not()`. Comparing with a word that the row cannot have, such as `'unresolved'` for a row of a source or `'Unmatched'` with a capital, finds no rows. Validation lists it under `warnings` and a run among its diagnostics, as `IMPOSSIBLE_STATUS`.
+
+A variance is null when a line has no rate, and a filter drops a row whose condition is null. To keep unpriced lines in an exceptions table, ask for the status too: `filter: variance.equals('0').not().or(rsp.status().equals('matched').not())`.
 
 ```ts
 const problemsOnly = rsp.output('problems', {

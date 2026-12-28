@@ -362,7 +362,7 @@ When limits are omitted, the byte budget is one quarter of available memory, wit
 | `lookup_rows` | Row budget | Maximum rows per lookup target source. |
 | `candidate_pairs` | 10 × the row budget | Maximum lookup candidate pairs evaluated. |
 | `output_bytes` | Twice the byte budget | Maximum serialized output bytes written. |
-| `retained_bytes` | Byte budget | Maximum memory for all sources of a run together, with the rows of outputs that later outputs read, and for the results of an in-memory `RunResult`. |
+| `retained_bytes` | Byte budget | Maximum memory for all sources of a run together, with the rows of outputs that later outputs read, and for the results of an in-memory `RunResult`. Its evidence counts at about the memory it takes, often ten times its serialized size; a run with a `destination` keeps none. |
 | `batch_rows` | `8_192` | Per-batch row limit for [`RunResult.batch`](../classes/run-result.md#batch) (clamped to `1..=MAX_BATCH_ROWS`). |
 | `batch_bytes` | `16_777_216` (16 MiB) | Per-batch decoded byte budget for Python batch copies. |
 | `transfer_keys` | `10_000` | Maximum distinct key values sent in one key transfer (`transfers="keys"`). |

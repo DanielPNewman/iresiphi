@@ -239,6 +239,7 @@ the finished directory into place in one step.
 | `validation/bound.rs` | `validate` and `explain` with the files a recipe is bound to |
 | `validation/formula.rs`, `levels.rs` | Writing an expression for a person to read, and the level of a nested file each field is read from |
 | `validation/dependencies.rs` | Which declarations each output depends on, for `affected_outputs` and `explain` |
+| `validation/statuses.rs` | Warning about a comparison of `_status` with a word that the rows never have |
 | `validation/declarations.rs`, `values.rs`, `known_names.rs` | Finding a declaration by its ID, checking one value, and suggesting a name |
 | `cancel.rs` | Stopping a run when its caller asks |
 | `record.rs` | How one whole record is held in memory |
@@ -256,7 +257,7 @@ the finished directory into place in one step.
 | `adapters/xlsx_package.rs`, `xlsx_settings.rs`, `xlsx_place.rs`, `xlsx_values.rs` | Checking a workbook, its settings, which cells it reads, and their values |
 | `engine/reading.rs` | Calling `adapters::read_for_run`, recording access and parse timings, and checking data types and pushed eligibility |
 | `engine/totals.rs` | Totals of every numeric column |
-| `engine/unwritten.rs` | Stopping workers once evidence is certain to exceed its limit |
+| `engine/unwritten.rs` | Stopping workers once evidence is certain to exceed a limit, serialized or in memory |
 
 ## Rules that hold everywhere
 
