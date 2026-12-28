@@ -398,13 +398,16 @@ class Expr:
 
     # -- totals --------------------------------------------------------------
 
-    def sum(self, where: Expr | None = None) -> Expr:
+    def sum(self, where: Expr | None = None, *, per_line: bool = False) -> Expr:
         """Add this value up over detail rows, or over the rows of a group.
 
-        ``where`` picks the rows that count toward this total only."""
+        ``where`` picks the rows that count toward this total only. Set ``per_line=True``
+        when the charge applies once per row of an output, even if it uses a lookup."""
         if self._kind not in _NUMBERS:
             raise TypeError(f"{self} is {_kind(self)}, not a number to sum")
-        return _total("sum", self, self._scope, where)
+        if not isinstance(per_line, bool):
+            raise TypeError("per_line must be a boolean")
+        return _total("sum", self, self._scope, where, per_line=per_line)
 
     def min(self, where: Expr | None = None) -> Expr:
         """The smallest value over detail rows, or over the rows of a group."""
@@ -640,7 +643,7 @@ _COUNTS = ("count_records", "count_non_null")
 
 
 def _total(function: str, value: Expr | None, scope: _Scope | None, where: Expr | None,
-           context: bool = False, order_statistic: dict[str, Any] | None = None) -> Expr:
+           context: bool = False, order_statistic: dict[str, Any] | None = None, *, per_line: bool = False) -> Expr:
     text = f"{value}.{function}()"
     if scope is None or scope.parent is None:
         raise TypeError(f"{value} has one value per row, so there is nothing to total; "
@@ -661,10 +664,20 @@ def _total(function: str, value: Expr | None, scope: _Scope | None, where: Expr 
             if repeats == "window":
                 raise TypeError(f"{value} comes from a window, whose columns are not totalled; total a column of the "
                                 "output the window is over, or count the rows with count()")
-            raise TypeError(f"{value} comes from a lookup, so rows repeat it; read the one value they share with "
-                            ".single(), or total it in an output of the rows it comes from")
+            if repeats == "context" and per_line:
+                raise TypeError(f"{value} already reduced a context value; sum the original charges by line")
+            if not per_line:
+                if function == "sum":
+                    raise TypeError(f"{value} comes from a lookup, so rows may repeat part of its value. Use "
+                                    ".sum(per_line=True) if the charge applies once per line, or sum at its original grain")
+                raise TypeError(f"{value} comes from a lookup, so rows repeat it; read the one value they share with "
+                                ".single(), or total it in an output of the rows it comes from")
         declared = {"op": "total", "function": function, "value": reads, "where": condition, "context": context}
+        if per_line:
+            declared["per_line"] = True
     else:
+        if per_line:
+            raise TypeError("per_line applies to a sum of output rows")
         for part in (value, where):
             if part is not None and part._uses:
                 raise TypeError(f"a total over detail rows reads their own fields, and {part} reads a lookup or another "
@@ -709,7 +722,7 @@ def _owner(declared: dict[str, Any], lines: Output | None) -> str | None:
             return _owner(lines._columns[declared["field"]]._declared, lines._summarises)
         return "lookup" if declared["path"] else "row"
     if op == "total" and declared["context"]:
-        return "lookup"
+        return "context"
     if op in ("aggregate", "total", "allocate"):
         return "row"
     if op == "divide":
@@ -720,7 +733,7 @@ def _owner(declared: dict[str, Any], lines: Output | None) -> str | None:
     owners = {_owner(part, lines) for part in parts}
     if "row" in owners and op in _OWNED_BY_ONE:
         return "row"
-    return next((owner for owner in ("window", "lookup", "row") if owner in owners), None)
+    return next((owner for owner in ("window", "context", "lookup", "row") if owner in owners), None)
 
 
 def count(what: Record | Output | Expr, where: Expr | None = None) -> Expr:
@@ -1548,6 +1561,8 @@ def _summary(id: str, keys: list[Expr], columns: dict[str, Expr], filter: Expr |
             declared["filter"] = _replace(total["where"], line_value)
         if total["context"]:
             declared["context"] = True
+        if total.get("per_line"):
+            declared["per_line"] = True
         if "order_statistic" in total:
             declared["order_statistic"] = total["order_statistic"]
         measures.append({**declared, **hidden})

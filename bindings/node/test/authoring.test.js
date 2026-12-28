@@ -362,6 +362,17 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
     assert.deepEqual(column(out, 'why'), ['damaged', 'late', 'damaged']);
   });
 
+  test('a charge that applies per line can include a looked-up fee', async () => {
+    const rate = priced();
+    const charge = rate.price.plus(lines.quantity.times(rate.price));
+    const cost = rsp.case(charge.lessThan('40'), '40', charge);
+    const review = rsp.output('review', {oneRowPer: lines, columns: {cost}});
+    assert.throws(() => review.cost.sum(), /perLine: true/);
+    const total = rsp.output('total', {oneRowPer: [], columns: {cost: review.cost.sum({perLine: true})}});
+    const result = await collect(rsp.recipe('charges', [review, total]), some('lines', 'prices'));
+    assert.equal(result.total[0].cost, '130.00');
+  });
+
   test('an unrelated detail relationship leaves the selected parents intact', async () => {
     const refund = lines.details(refunds, {on: {line: lines.id}});
     const review = rsp.output('review', {oneRowPer: refund, columns: {id: refund.id}});
@@ -521,7 +532,7 @@ describe('populations', () => {
       [['N', '2026-01', '10.00', 0], ['N', '2026-02', '20.00', 0], ['S', '2026-01', '9.00', 0], ['S', '2026-02', '9.00', 0]]);
     // The goal is one number however many stores repeat it, and however it is named.
     for (const value of [shares.goal, shares.goal.plus(0), regions.goal, regions.goal.plus(0), regions.left])
-      assert.throws(() => value.sum(), /read the one value they share with .single\(\)/);
+      assert.throws(() => value.sum(), /sum at its original grain/);
     regions.share.sum();
   });
   test('allocate', async () => {
@@ -669,7 +680,7 @@ describe('a mistake the compiler cannot see fails on the line that holds it', ()
   // Summaries.
   fails('q: review.quantity has many values for each row; total it', () => summary({q: review.quantity}));
   fails('x totals nothing', () => summary({q: 'none'}));
-  fails('read the one value they share with .single()', () => review.price.sum());
+  fails('perLine: true', () => review.price.sum());
   fails('review.price.plus(review.quantity) comes from a lookup', () => review.price.plus(review.quantity).sum());
   fails('status is read by where and filter', () => rsp.status(review).max());
   fails('x totals nothing; give it a column such as count(by_sku)', () => rsp.output('x', {oneRowPer: bySku.sku, columns: {}}));

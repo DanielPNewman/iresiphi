@@ -359,6 +359,9 @@ fn measure_node(r: &Recipe, out: &Output, a: &GroupAggregate, anchor_grain: &[St
     node["function"] = json!(a.function);
     node["formula"] = json!(measure_formula(a));
     node["context_reduction"] = json!(a.context);
+    if a.per_line {
+        node["per_line"] = json!(true);
+    }
     if a.hidden {
         node["hidden"] = json!(true);
     }

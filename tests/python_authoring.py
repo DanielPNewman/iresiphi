@@ -625,6 +625,16 @@ class Running(unittest.TestCase):
                          [["A", 2, 0, D(5), D("17.50"), 2], ["Z", 1, 1, D(5), None, 0]])
         self.assertEqual(column(out, "_status"), ["matched", "unresolved"])
 
+    def test_sum_a_charge_applied_once_per_line(self):
+        rate = priced()
+        charge = rate.price + lines.quantity * rate.price
+        expected = rsp.case(charge < 40, D("40"), charge)
+        review = rsp.output("review", one_row_per=lines, columns={"cost": expected})
+        with self.assertRaisesRegex(TypeError, "per_line=True"):
+            review.cost.sum()
+        total = rsp.output("total", one_row_per=[], columns={"cost": review.cost.sum(per_line=True)})
+        self.assertEqual(collect(rsp.recipe("charges", [review, total]), lines=LINES, prices=PRICES)["total"][0]["cost"], D("130.00"))
+
     def test_summary_calculates_with_totals(self):
         price = priced()
         review = rsp.output("review", one_row_per=lines, columns={
@@ -777,7 +787,7 @@ class Populations(unittest.TestCase):
                           ("S", "2026-01", D(9), 0), ("S", "2026-02", D(9), 0)])
         # The goal is one number however many stores repeat it, and however it is named.
         for value in (shares.goal, shares.goal + 0, regions.goal, regions.goal + 0, regions.left):
-            with self.assertRaisesRegex(TypeError, "read the one value they share with .single\\(\\)"):
+        with self.assertRaisesRegex(TypeError, "sum at its original grain"):
                 value.sum()
         regions.share.sum()
 
@@ -1281,8 +1291,9 @@ class Mistakes(unittest.TestCase):
                    lambda: summary({"q": review.quantity}))
         self.fails(TypeError, "has many values", lambda: summary({"q": review.quantity.sum() - review.quantity}))
         self.fails(TypeError, "x totals nothing", lambda: summary({"q": "none"}))
-        for total in (review.price.sum, review.price.max, (review.price + review.quantity).sum):
-            self.fails(TypeError, "read the one value they share with .single()", total)
+        for total in (review.price.sum, (review.price + review.quantity).sum):
+            self.fails(TypeError, "per_line=True", total)
+        self.fails(TypeError, "read the one value they share with .single()", review.price.max)
         self.fails(TypeError, "status is read by where= and filter=", lambda: rsp.status(review).max())
         self.fails(TypeError, "columns of one earlier output",
                    lambda: rsp.output("x", one_row_per=rsp.status(review), columns={"n": rsp.count(review)}))
