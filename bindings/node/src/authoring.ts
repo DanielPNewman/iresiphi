@@ -356,10 +356,11 @@ class Expr<K extends Kind> {
   }
   toBoolean(): Expr<'boolean'> { return cast(this, 'boolean', 'toBoolean()'); }
 
-  /** Add this value up over detail rows, or over the rows of a group. */
-  sum(this: Expr<K & Numeric>, options: Where = {}): Expr<K> {
+  /** Add this value up. Set perLine when a lookup-based charge applies once per output row. */
+  sum(this: Expr<K & Numeric>, {where, perLine = false}: Where & {perLine?: boolean} = {}): Expr<K> {
     if (!isNumeric(this.kind)) throw new TypeError(`${this} is ${this.kind as Kind}, not a number to sum`);
-    return total('sum', this as AnyExpr, this.scope, options) as Expr<K>;
+    if (typeof perLine !== 'boolean') throw new TypeError('perLine must be a boolean');
+    return total('sum', this as AnyExpr, this.scope, {where, perLine}) as Expr<K>;
   }
   /** The smallest value over detail rows, or over the rows of a group. */
   min(options: Where = {}): Expr<K> { return total('min', this, this.scope, options) as Expr<K>; }
@@ -563,7 +564,7 @@ function orderStatistic(of: AnyExpr, fn: 'median' | 'percentile', fraction: stri
 }
 
 type TotalFunction = 'sum' | 'min' | 'max' | 'count_records' | 'count_non_null' | 'count_distinct' | 'median' | 'percentile';
-function total(fn: TotalFunction, value: AnyExpr | undefined, scope: Scope | undefined, {where}: Where, context = false, orderStatistic?: OrderStatistic): AnyExpr {
+function total(fn: TotalFunction, value: AnyExpr | undefined, scope: Scope | undefined, {where, perLine = false}: Where & {perLine?: boolean}, context = false, orderStatistic?: OrderStatistic): AnyExpr {
   if (!scope?.parent)
     throw new TypeError(`${value} has one value per row, so there is nothing to total; total details() rows, or a column of another output`);
   const counts = fn === 'count_records' || fn === 'count_non_null';
@@ -574,10 +575,19 @@ function total(fn: TotalFunction, value: AnyExpr | undefined, scope: Scope | und
   const uses = [...(value?.uses ?? []), ...(where?.uses ?? [])], reads = value?.declared;
   let declared: Json;
   if (!scope.through) {
-    if (value && !fn.startsWith('count') && !context && owner(value.declared, scope.of as Finished) === 'lookup')
+    const grain = value && !fn.startsWith('count') && !context ? owner(value.declared, scope.of as Finished) : undefined;
+    if (grain === 'window')
+      throw new TypeError(`${value} comes from a window, so rows repeat its values; total a column of the output the window is over`);
+    if (grain === 'context' && perLine)
+      throw new TypeError(`${value} already reduced a context value; sum the original charges by line`);
+    if ((grain === 'lookup' || grain === 'context') && !perLine) {
+      if (fn === 'sum') throw new TypeError(`${value} comes from a lookup, so rows may repeat part of its value. Use .sum({perLine: true}) if the charge applies once per line, or sum at its original grain`);
       throw new TypeError(`${value} comes from a lookup, so rows repeat it; read the one value they share with .single(), or total it in an output of the rows it comes from`);
+    }
     declared = {op: 'total', function: fn, value: reads, where: where?.declared, context};
+    if (perLine) declared.per_line = true;
   } else {
+    if (perLine) throw new TypeError('perLine applies to a sum of output rows');
     for (const part of [value, where]) if (part?.uses.length)
       throw new TypeError(`a total over detail rows reads their own fields, and ${part} reads a lookup or another total; make an output with oneRowPer the ${scope.through.target.id} source, then total its column`);
     declared = stated({op: 'aggregate', relationship: scope.through.id, function: fn, filter: where?.declared,
@@ -596,19 +606,21 @@ const ownedByOne = ['multiply', 'add_days', 'add_months', 'days_between', 'add_s
  * engine applies the same rule: a looked-up rate is repeated, but a quantity times that
  * rate, or divided by it, belongs to the row. So do the days between a row's date and a looked-up one. `lines` is the output whose columns `declared` reads, if any.
  */
-function owner(declared: Json, lines: Finished | undefined): 'row' | 'lookup' | undefined {
-  if (declared.op === 'window_column') return 'lookup';
+function owner(declared: Json, lines: Finished | undefined): 'row' | 'lookup' | 'window' | 'context' | undefined {
+  if (declared.op === 'window_column') return 'window';
   if (declared.op === 'field') {
     if (declared.source !== lines?.id) return declared.path.length ? 'lookup' : 'row';
     const column = lines!.columns.get(declared.field);
     if (!column) throw new TypeError("a row's status is read by where and filter, not totalled; count rows with count(lines, {where: status(lines).equals('matched')})");
     return owner(column.declared, lines!.summarises);
   }
-  if (declared.op === 'total' && declared.context) return 'lookup';
+  if (declared.op === 'total' && declared.context) return 'context';
   if (['aggregate', 'total', 'allocate'].includes(declared.op)) return 'row';
   if (declared.op === 'divide') return owner(declared.left, lines) ?? owner(declared.right, lines);
   const parts = Object.entries(declared).filter(([key]) => key !== 'condition').flatMap(([, part]) => list(part));
   const owners = new Set(parts.filter(part => part?.op).map(part => owner(part, lines)));
+  if (owners.has('window') && !(ownedByOne.includes(declared.op) && owners.has('row'))) return 'window';
+  if (owners.has('context') && !(ownedByOne.includes(declared.op) && owners.has('row'))) return 'context';
   if (owners.has('lookup') && !(ownedByOne.includes(declared.op) && owners.has('row'))) return 'lookup';
   return owners.has('row') ? 'row' : undefined;
 }
@@ -1253,8 +1265,8 @@ function summary(id: string, keys: AnyExpr[], columns: Map<string, AnyExpr>, fil
   const aggregates: Json[] = [], taken = new Set([...names, ...columns.keys()]);
   const known = new Map<string, string>(); // each total, and the measure that holds it
   const measure = (declared: Json, name: string, hidden = false): string => {
-    const {function: fn, value, where, context, order_statistic} = declared;
-    aggregates.push(stated({name, function: fn, order_statistic, expr: value ? lineValue(value) : names.length ? ref(id, names[0]!) : literal('integer', 1).declared, filter: lineValue(where), context, hidden}));
+    const {function: fn, value, where, context, order_statistic, per_line} = declared;
+    aggregates.push(stated({name, function: fn, order_statistic, expr: value ? lineValue(value) : names.length ? ref(id, names[0]!) : literal('integer', 1).declared, filter: lineValue(where), context, per_line, hidden}));
     known.set(JSON.stringify(declared), name);
     return name;
   };

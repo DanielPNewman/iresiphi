@@ -1656,6 +1656,9 @@ pub struct GroupAggregate {
     /// path, valid only when every non-null value in each group is equal.
     #[serde(default, skip_serializing_if = "is_false")]
     pub context: bool,
+    /// Charge this value once per input line, even when it uses a broadcast value.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub per_line: bool,
     /// Read by computed columns and the final filter only; not a result column.
     /// It counts toward the group's status and evidence like any other measure.
     #[serde(default, skip_serializing_if = "is_false")]

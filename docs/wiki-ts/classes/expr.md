@@ -193,7 +193,7 @@ Applies to `.details()` rows or columns of an earlier `Output`.
 
 | Method | Signature | Parameters & Defaults | Returns |
 | --- | --- | --- | --- |
-| `sum` | `expr.sum(options?: Where)` | *(Numeric only)* `options.where`: optional `Expr<'boolean'>` filtering rows for this total only. | `Expr<K>` |
+| `sum` | `expr.sum(options?: Where & {perLine?: boolean})` | *(Numeric only)* `where` selects rows. Set `perLine: true` when a lookup-based charge applies once per output row. | `Expr<K>` |
 | `min` | `expr.min(options?: Where)` | `options.where`: optional `Expr<'boolean'>`. | `Expr<K>` |
 | `max` | `expr.max(options?: Where)` | `options.where`: optional `Expr<'boolean'>`. | `Expr<K>` |
 | `average` | `expr.average(options: Average)` | *(Numeric only)* `options`: `{scale: number (0..38, required), rounding?: Rounding (default 'half_even'), where?: Expr<'boolean'>}`. Returns `null` when no non-null values exist. | `Expr<'decimal'>` |
@@ -277,7 +277,7 @@ const remaining = rsp.constant('decimal', 100).minus(share);
 - **Null comparison**: `line.code.equals(null as any)` throws `TypeError`; write `line.code.isNull()`.
 - **Mixing `integer` and `decimal` `Expr`**: `line.qtyInt.times(price.unitPrice)` is a TypeScript compile error and runtime `TypeError`; write `line.qtyInt.toDecimal().times(price.unitPrice)`.
 - **Empty `isIn([])`**: Throws `TypeError`; `isIn` requires a non-empty array. Large arrays are automatically balanced into a binary tree of `or` nodes to avoid JSON depth limits.
-- **Summing a looked-up value in a summary**: Calling `.sum()` on a column that came solely from a lookup throws `TypeError` to prevent double-counting; use `.single()` or multiply by a row-owned value first.
+- A default sum rejects values that may repeat a lookup amount. Use `.single()` for a value every row in the group shares. Use `review.expected.sum({perLine: true})` for an expected charge incurred on each row.
 - **`.single()` on `.details()` rows**: Throws `TypeError`; `.single()` only applies to summary groups of an earlier `Output`.
 
 ---

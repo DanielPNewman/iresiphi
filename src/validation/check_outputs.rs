@@ -144,6 +144,15 @@ fn check_measure_type(r: &Recipe, out: &Output, aggregate: &GroupAggregate, faul
         );
         faults.fail(subject, error("UNSUPPORTED_OPERATION", message));
     }
+    if aggregate.per_line && aggregate.function != AggregateFunction::Sum {
+        faults.fail(
+            subject,
+            error(
+                "UNSUPPORTED_OPERATION",
+                "per_line applies only to sum measures",
+            ),
+        );
+    }
     let type_of = |e: &Expr| line_type(e, r, out);
     let typed = |e: &Expr| type_of(e).map(drop);
     let sound = faults.expression(subject, &aggregate.expr, Place::Line(out), &typed)
@@ -319,7 +328,8 @@ fn check_reduction(r: &Recipe, out: &Output, aggregate: &GroupAggregate) -> Resu
             &out.anchor,
         )?;
     }
-    if ownership(&expr, r, &out.anchor) != Ownership::Broadcast {
+    let owner = ownership(&expr, r, &out.anchor);
+    if !matches!(owner, Ownership::Broadcast | Ownership::Context) {
         return Ok(());
     }
     match aggregate.function {
@@ -330,7 +340,7 @@ fn check_reduction(r: &Recipe, out: &Output, aggregate: &GroupAggregate) -> Resu
                 aggregate.name
             ),
         )),
-        AggregateFunction::Sum => Err(error(
+        AggregateFunction::Sum if !aggregate.per_line || owner == Ownership::Context => Err(error(
             "GRAIN_VIOLATION",
             format!(
                 "measure {} sums a value broadcast along a to-one path; it is context, not additive at {} grain; aggregate it from its original source",

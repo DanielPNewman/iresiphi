@@ -94,7 +94,7 @@ export interface OutputDeclaration {
   eligibility?: Expression | null; filter?: Expression | null; detail?: boolean; group_by?: string[];
   detail_relationship?: string;
   column_order?: string[];
-  aggregates?: {name: string; function: AggregateFunction; order_statistic?: OrderStatistic; expr: Expression; filter?: Expression | null; context?: boolean; hidden?: boolean}[];
+  aggregates?: {name: string; function: AggregateFunction; order_statistic?: OrderStatistic; expr: Expression; filter?: Expression | null; context?: boolean; per_line?: boolean; hidden?: boolean}[];
   computed?: {name: string; expr: Expression}[];
   complete?: string[]; allocations?: AllocationDeclaration[];
   /** Earlier outputs whose rows follow the anchor output's rows. */
