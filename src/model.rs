@@ -1483,6 +1483,7 @@ pub fn default_check(code: &str, phase: Phase) -> String {
         | "INVALID_XLSX"
         | "XLSX_QUANTIZATION_REQUIRED"
         | "XLSX_CELL_ERROR"
+        | "XLSX_MERGED_CELL"
         | "FORMULA_CACHE_MISSING"
         | "FORMULA_CACHE_UNCERTAIN"
         | "PRECISION_OVERFLOW"

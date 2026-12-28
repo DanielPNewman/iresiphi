@@ -214,6 +214,7 @@ const DATA_CHECKS: [(&str, &[&str]); 4] = [
             "INVALID_SQLITE",
             "XLSX_QUANTIZATION_REQUIRED",
             "XLSX_CELL_ERROR",
+            "XLSX_MERGED_CELL",
             "FORMULA_CACHE_MISSING",
         ],
     ),

@@ -44,6 +44,84 @@ fn standard_1904(b2: &str) -> Parts {
     workbook_parts(&sheet_xml(Some("A1:C2"), &one_row(b2)), true)
 }
 
+#[test]
+fn a_projected_cell_covered_by_a_merge_is_refused_and_inspect_names_it() {
+    let rows = format!(
+        r#"{}<row r="3">{}{}</row>"#,
+        one_row(&inline("B2", "12.50")),
+        inline("A3", "y"),
+        inline("C3", "A")
+    );
+    let sheet = sheet_xml(Some("A1:C3"), &rows).replace(
+        "</worksheet>",
+        r#"<mergeCells count="1"><mergeCell ref="B2:B3"/></mergeCells></worksheet>"#,
+    );
+    let case = Case::new(&workbook_parts(&sheet, false)).nullable_amount();
+    let binding = &case.bindings["lines"];
+    let inspected = iresiphi::inspect(binding, &[], &case.policy).unwrap();
+    let note = inspected.tables[0]
+        .notes
+        .iter()
+        .find(|note| note.code == "MERGED_CELLS")
+        .unwrap();
+    assert_eq!(note.places, ["Review!B2:B3"]);
+    let error = case.read().unwrap_err();
+    assert_eq!(error.code, "XLSX_MERGED_CELL");
+    assert!(error.message.contains("Review!B3"));
+    let full = iresiphi::validation::validate_bound(
+        &case.recipe,
+        &case.bindings,
+        &case.policy,
+        iresiphi::validation::DataChecks::Full,
+    );
+    assert_eq!(full.error().unwrap().code, "XLSX_MERGED_CELL");
+}
+
+/// One record with an amount and one without, and the ranges `merges`.
+fn merged(merges: &[&str]) -> Case {
+    let rows = format!(
+        r#"{}<row r="3">{}{}</row>"#,
+        one_row(&inline("B2", "12.50")),
+        inline("A3", "y"),
+        inline("C3", "A")
+    );
+    let merges: String = merges
+        .iter()
+        .map(|range| format!(r#"<mergeCell ref="{range}"/>"#))
+        .collect();
+    let sheet = sheet_xml(Some("A1:E3"), &rows).replace(
+        "</worksheet>",
+        &format!("<mergeCells>{merges}</mergeCells></worksheet>"),
+    );
+    Case::new(&workbook_parts(&sheet, false)).nullable_amount()
+}
+
+#[test]
+fn merged_cells_that_no_field_reads_do_not_matter() {
+    // Beside the columns, in the headings, below the records, and one cell alone.
+    for merges in [&["D2:E3"][..], &["D1:E1"], &["A9:C12"], &["B3:B3"]] {
+        let rows = merged(merges).read().unwrap();
+        assert_eq!(rows.len(), 2, "{merges:?}");
+        assert_eq!(rows[0].fields["amount"], decimal("12.50"));
+        assert_eq!(rows[1].fields["amount"], Value::Null);
+    }
+}
+
+#[test]
+fn the_first_covered_cell_is_named_whatever_the_order_of_the_ranges() {
+    for merges in [["B2:C2", "B3:C3"], ["B3:C3", "B2:C2"]] {
+        let error = merged(&merges).read().unwrap_err();
+        assert_eq!(error.code, "XLSX_MERGED_CELL");
+        assert!(error.message.contains("Review!C2"), "{}", error.message);
+    }
+}
+
+#[test]
+fn a_merged_row_that_is_left_out_does_not_matter() {
+    let case = merged(&["A3:C3"]).setting("leave_out", json!({"id": "y"}));
+    assert_eq!(case.read().unwrap().len(), 1);
+}
+
 fn dense_inline() -> Parts {
     let mut parts = workbook_parts(&sheet_xml(None, &one_row(&inline("B2", "1.25"))), false);
     set_part(

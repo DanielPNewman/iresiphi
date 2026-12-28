@@ -21,6 +21,14 @@ pub(super) fn column_letters(mut col: u32) -> String {
     label
 }
 
+pub(super) fn cell_address((row, column): (u32, u32)) -> String {
+    format!("{}{}", column_letters(column), u64::from(row) + 1)
+}
+
+pub(super) fn range_address(area: &calamine::Dimensions) -> String {
+    format!("{}:{}", cell_address(area.start), cell_address(area.end))
+}
+
 pub(super) fn xlsx_reader_error(error: calamine::XlsxError) -> Error {
     use calamine::XlsxError;
     match error {

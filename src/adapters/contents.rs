@@ -451,6 +451,28 @@ impl Inspection<'_> {
             };
             let at = self.table(level, found)?;
             self.sheet(at, &place, &cells, formulas.as_ref(), epoch1904)?;
+            if preflight.has_merges {
+                let merged = book
+                    .merge_cells_by_sheet_name(&place.sheet)
+                    .map_err(xlsx_reader_error)?;
+                let mut ranges = merged
+                    .iter()
+                    .filter(|area| {
+                        area.end.0 > place.header_row
+                            && area.start.0 <= place.last_row
+                            && place.columns(area.end.1).end() >= &area.start.1
+                            && !place.columns(area.end.1).is_empty()
+                    })
+                    .peekable();
+                if ranges.peek().is_some() {
+                    self.note(at, Note {
+                        code: "MERGED_CELLS",
+                        message: "Merged ranges reach below the heading row. Excel stores the value in the top-left cell of each range.".into(),
+                        remediation: "Unmerge ranges and enter the intended value in each cell before reading the covered cells as records.".into(),
+                        places: ranges.take(PLACES).map(|area| format!("{}!{}", place.sheet, super::xlsx::range_address(area))).collect(),
+                    });
+                }
+            }
             if preflight.full_calc_on_load && formulas.is_some_and(|f| !f.is_empty()) {
                 self.note(at, Note {
                     code: "FORMULA_CACHE_UNCERTAIN",
