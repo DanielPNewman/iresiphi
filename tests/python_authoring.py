@@ -787,7 +787,7 @@ class Populations(unittest.TestCase):
                           ("S", "2026-01", D(9), 0), ("S", "2026-02", D(9), 0)])
         # The goal is one number however many stores repeat it, and however it is named.
         for value in (shares.goal, shares.goal + 0, regions.goal, regions.goal + 0, regions.left):
-        with self.assertRaisesRegex(TypeError, "sum at its original grain"):
+            with self.assertRaisesRegex(TypeError, "sum at its original grain"):
                 value.sum()
         regions.share.sum()
 
