@@ -251,7 +251,12 @@ So `YYYY-MM-DDTHH:mm:ssZ` reads `2026-12-31T23:30:00+10:00` as 31 December 2026.
 | `thousands` | `","`, `"."`, `" "` or `"'"` | `1,234,567`, and `1234567` too. `1,23` is refused. |
 | `decimal` | `"."`, the default, or `","` | `1234,50` |
 | `symbol` | Text without digits, signs or brackets | `$10`, `10 $` and `10`. It is ignored, so it says nothing about the currency. |
+| `percent` | `"fraction"` | A trailing percent sign scales `12.5%` to `0.125`. An unmarked `0.05` stays `0.05`. |
 | `negative` | `"minus"`, the default, `"brackets"` or `"trailing_minus"` | `(10)` or `10-`. A minus in front is always read. |
+
+Use `percent` for decimal fields, by itself or with separator and sign rules. Existing bindings that
+declare `symbol: "%"` still read `12.5%` as `12.5`. Excel numeric cells that display
+12.5% already store 0.125, which the binding reads with its declared quantization.
 
 A format applies to every date field, every timestamp field, or every decimal and integer field. `timestamp_format` uses the same pattern tokens as `date_format` for timestamp text (preserving time and offset), and `timezone` supplies an IANA zone name (such as `"UTC"` or `"Australia/Sydney"`) or fixed offset (`"+10:00"`) for offset-free timestamps or Excel timestamp serials. Name the fields in a dictionary to give each its own rule, and those not named are read the usual way:
 

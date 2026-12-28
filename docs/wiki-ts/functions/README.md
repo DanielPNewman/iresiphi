@@ -62,6 +62,7 @@ interface NumberFormat {
   decimal?: '.' | ',';
   symbol?: string;
   negative?: 'minus' | 'brackets' | 'trailing_minus';
+  percent?: 'fraction';
 }
 ```
 
@@ -70,6 +71,7 @@ By default, dates are read as `YYYY-MM-DD`, timestamps as UTC RFC 3339, and numb
 - **`dateFormat`** / **`timestampFormat`**: Explicit pattern string using `YYYY`, `YY` (always 2000–2099), `MM`, `M`, `MMM`, `MMMM`, `DD`, `D`, `HH`, `H`, `hh`, `h`, `A` (`AM`/`PM`), `mm`, `ss`, `S`, `Z`, plus literal separators. `dateFormat` validates any time part and keeps only the calendar date; `timestampFormat` preserves time and offset.
 - **`timezone`**: IANA zone name (such as `'UTC'` or `'Australia/Sydney'`) or fixed offset (`'+10:00'`) used to interpret offset-free timestamps or Excel timestamp serials.
 - **`numberFormat`**: `thousands` grouping separator, `decimal` mark (default `'.'`), ignored currency `symbol` (no digits/signs/brackets), and `negative` form (`'minus'` default, `'brackets'` for `(10)`, or `'trailing_minus'` for `10-`).
+- For decimal fields, `numberFormat: {percent: 'fraction'}` reads `12.5%` as `0.125`. Unmarked values keep their scale. Existing `symbol: '%'` bindings strip the sign and keep the number.
 - Pass a single value to apply to every field of that type, or an object `{fieldName: rule}` for per-field formats. Any value not matching its declared format stops the run with record and field details.
 
 ```ts
