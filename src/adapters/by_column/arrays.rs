@@ -15,6 +15,7 @@ use super::super::{
     },
     formats::Formats,
     parquet_int96::Int96Column,
+    schemas::{UnreadNames, unread_headers},
 };
 use super::takes::Take;
 use super::{GiveUp, Read};
@@ -60,6 +61,17 @@ pub(super) struct ArrayReader<'a> {
 }
 
 impl<'a> ArrayReader<'a> {
+    pub(super) fn unread_columns(&self, schema: &Schema) -> UnreadNames {
+        unread_headers(
+            Adapter::Arrow,
+            self.source,
+            schema.fields().iter().map(|field| field.name().as_str()),
+            std::iter::empty(),
+        )
+        .into_iter()
+        .collect()
+    }
+
     fn fields(&self) -> impl Iterator<Item = (&'a String, &'a Field)> + use<'a> {
         self.source.projection.fields.iter()
     }
@@ -228,6 +240,10 @@ pub(super) struct Taken {
 }
 
 impl<'a> ParquetColumns<'a> {
+    pub(super) fn unread_columns(&self) -> UnreadNames {
+        self.reader.unread_columns(self.metadata.schema())
+    }
+
     /// What a thread can read by itself: a run of row groups, and a field.
     pub(super) fn pieces(&self) -> Vec<(usize, usize)> {
         let fields = 0..self.columns.len();

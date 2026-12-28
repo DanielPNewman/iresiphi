@@ -79,6 +79,8 @@ pub struct Check {
 pub struct Report {
     pub valid: bool,
     pub checks: Vec<Check>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub unread_columns: std::collections::BTreeMap<String, crate::adapters::UnreadColumns>,
 }
 impl Report {
     /// Every fault that the checks found, as one error.
@@ -153,6 +155,7 @@ fn static_report(r: &Recipe, broken: Broken) -> Report {
     Report {
         valid: checks.iter().all(|c| c.status != CheckStatus::Failed),
         checks,
+        unread_columns: Default::default(),
     }
 }
 /// Run the stages and fail with every fault they find.

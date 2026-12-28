@@ -294,6 +294,16 @@ pub fn validate_bound_with_cancel<C: Cancellation + ?Sized>(
     report.checks.push(schema);
     if go_on && data_checks == DataChecks::Full {
         let run = crate::engine::ExecutionContext::default().run(recipe, bindings, policy, cancel);
+        if let Some(sources) = run.manifest["sources"].as_object() {
+            report.unread_columns = sources
+                .iter()
+                .filter_map(|(id, read)| {
+                    let unread =
+                        serde_json::from_value(read.get("unread_columns")?.clone()).ok()?;
+                    Some((id.clone(), unread))
+                })
+                .collect();
+        }
         let checks = checks_of_run(run);
         report.valid = checks.iter().all(|c| c.status == CheckStatus::Passed);
         report.checks.retain(|c| c.id != "data");
