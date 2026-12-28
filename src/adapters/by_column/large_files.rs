@@ -1036,7 +1036,11 @@ fn whole_sheet(
         workbook.formulas = Some(Arc::new(read));
     }
     let checked = inspect_part("sheet.xml", &sheet, limits, cancel).map_err(|_| GiveUp)?;
-    let is_sheet = checked.is_some_and(|sheet| sheet.is_worksheet && sheet.cells == 0);
+    // Reading by record finds out whether a field reads a merged cell. Merged titles and
+    // headings, down to the row of the headings, do not matter.
+    let headings = top.row as usize + 1;
+    let is_sheet = checked
+        .is_some_and(|sheet| sheet.is_worksheet && sheet.cells == 0 && sheet.merged_to <= headings);
     match is_sheet && extent.fits(limits.worksheet_cells) {
         true => Ok(Records {
             parts,
