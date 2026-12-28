@@ -400,13 +400,16 @@ class Expr:
 
     # -- totals --------------------------------------------------------------
 
-    def sum(self, where: Expr | None = None) -> Expr:
+    def sum(self, where: Expr | None = None, *, per_line: bool = False) -> Expr:
         """Add this value up over detail rows, or over the rows of a group.
 
-        ``where`` picks the rows that count toward this total only."""
+        ``where`` picks the rows that count toward this total only. Set ``per_line=True``
+        when the charge applies once per row of an output, even if it uses a lookup."""
         if self._kind not in _NUMBERS:
             raise TypeError(f"{self} is {_kind(self)}, not a number to sum")
-        return _total("sum", self, self._scope, where)
+        if not isinstance(per_line, bool):
+            raise TypeError("per_line must be a boolean")
+        return _total("sum", self, self._scope, where, per_line=per_line)
 
     def min(self, where: Expr | None = None) -> Expr:
         """The smallest value over detail rows, or over the rows of a group."""
@@ -642,7 +645,7 @@ _COUNTS = ("count_records", "count_non_null")
 
 
 def _total(function: str, value: Expr | None, scope: _Scope | None, where: Expr | None,
-           context: bool = False, order_statistic: dict[str, Any] | None = None) -> Expr:
+           context: bool = False, order_statistic: dict[str, Any] | None = None, *, per_line: bool = False) -> Expr:
     text = f"{value}.{function}()"
     if scope is None or scope.parent is None:
         raise TypeError(f"{value} has one value per row, so there is nothing to total; "
@@ -659,11 +662,24 @@ def _total(function: str, value: Expr | None, scope: _Scope | None, where: Expr 
     reads = value._declared if value is not None else None
     condition = where._declared if where is not None else None
     if scope.through is None:
-        if value is not None and not function.startswith("count") and not context and _repeats(value):
-            raise TypeError(f"{value} comes from a lookup, so rows repeat it; read the one value they share with "
-                            ".single(), or total it in an output of the rows it comes from")
+        if value is not None and not function.startswith("count") and not context and (repeats := _repeats(value)):
+            if repeats == "window":
+                raise TypeError(f"{value} comes from a window, whose columns are not totalled; total a column of the "
+                                "output the window is over, or count the rows with count()")
+            if repeats == "context" and per_line:
+                raise TypeError(f"{value} already reduced a context value; sum the original charges by line")
+            if not per_line:
+                if function == "sum":
+                    raise TypeError(f"{value} comes from a lookup, so rows may repeat part of its value. Use "
+                                    ".sum(per_line=True) if the charge applies once per line, or sum at its original grain")
+                raise TypeError(f"{value} comes from a lookup, so rows repeat it; read the one value they share with "
+                                ".single(), or total it in an output of the rows it comes from")
         declared = {"op": "total", "function": function, "value": reads, "where": condition, "context": context}
+        if per_line:
+            declared["per_line"] = True
     else:
+        if per_line:
+            raise TypeError("per_line applies to a sum of output rows")
         for part in (value, where):
             if part is not None and part._uses:
                 raise TypeError(f"a total over detail rows reads their own fields, and {part} reads a lookup or another "
@@ -683,21 +699,23 @@ def _total(function: str, value: Expr | None, scope: _Scope | None, where: Expr 
 _OWNED_BY_ONE = ("multiply", "add_days", "add_months", "days_between", "add_seconds", "seconds_between")
 
 
-def _repeats(value: Expr) -> bool:
-    """Whether a value of a finished output's rows is only read through lookups."""
+def _repeats(value: Expr) -> str | None:
+    """What a value of a finished output's rows is only read through, ``"lookup"`` or ``"window"``, if either."""
     assert value._scope is not None and isinstance(value._scope.of, Output)
-    return _owner(value._declared, value._scope.of) == "lookup"
+    owner = _owner(value._declared, value._scope.of)
+    return None if owner == "row" else owner
 
 
 def _owner(declared: dict[str, Any], lines: Output | None) -> str | None:
     """Whether each row has a value of its own, ``"row"``, or repeats one from a ``"lookup"``.
 
+    A ``"window"`` column cannot be added up either, and is told apart so that an error can say so.
     ``lines`` is the output whose columns ``declared`` reads, if any. The engine applies the
     same rule: a looked-up rate is repeated, but a quantity times that rate, or divided by it,
     belongs to the row. So do the days between a row's date and a looked-up one."""
     op = declared["op"]
     if op == "window_column":
-        return "lookup"
+        return "window"
     if op == "field":
         if lines is not None and declared["source"] == lines._id:
             if declared["field"] not in lines._columns:
@@ -706,7 +724,7 @@ def _owner(declared: dict[str, Any], lines: Output | None) -> str | None:
             return _owner(lines._columns[declared["field"]]._declared, lines._summarises)
         return "lookup" if declared["path"] else "row"
     if op == "total" and declared["context"]:
-        return "lookup"
+        return "context"
     if op in ("aggregate", "total", "allocate"):
         return "row"
     if op == "divide":
@@ -715,9 +733,9 @@ def _owner(declared: dict[str, Any], lines: Output | None) -> str | None:
     parts = [p for part in parts for p in (part if isinstance(part, list) else [part])
              if isinstance(p, dict) and "op" in p]
     owners = {_owner(part, lines) for part in parts}
-    if "lookup" in owners and not (op in _OWNED_BY_ONE and "row" in owners):
-        return "lookup"
-    return "row" if "row" in owners else None
+    if "row" in owners and op in _OWNED_BY_ONE:
+        return "row"
+    return next((owner for owner in ("window", "context", "lookup", "row") if owner in owners), None)
 
 
 def count(what: Record | Output | Expr, where: Expr | None = None) -> Expr:
@@ -778,12 +796,16 @@ def _one_kind(what: str, values: Sequence[Expr]) -> None:
 
 
 def status(rows: Output | None = None) -> Expr:
-    """Whether a row resolved: ``"matched"``, ``"unmatched"``, ``"ambiguous"`` or ``"duplicate"``.
+    """Whether a row resolved: ``"matched"``, ``"unmatched"``, ``"ambiguous"`` or ``"duplicate"``,
+    and for a summary row ``"matched"``, ``"unresolved"`` or ``"incomplete"``.
 
     ``status(lines)`` is the status of each row of the output ``lines``, for use in ``where``.
     ``status()`` is the status of the row being written, for use in an output's ``filter``
     and in the columns of a summary.
-    A grouped row is ``"unresolved"`` when any of its rows did not resolve."""
+    A grouped row is ``"unresolved"`` when any of its rows did not resolve, and otherwise
+    ``"incomplete"`` when a total left out a null.
+    ``status() != "matched"`` finds every row with a problem, whichever word it has. A word
+    that a row cannot have finds none, and gives an ``IMPOSSIBLE_STATUS`` warning."""
     if rows is None:
         return Expr("string", {"op": "status"}, "status()")
     return Expr("string", b.ref(rows._id, "_status"), f"status({rows._id})", rows._scope)
@@ -834,6 +856,11 @@ def allocate(quantity: Expr, *, by: Expr, scale: int, residual: str, among: Expr
 
 # ---------------------------------------------------------------- records
 
+def _members(owner: type) -> dict[str, object]:
+    """What ``owner`` declares or inherits, by name."""
+    return {name: value for held_by in reversed(owner.__mro__) for name, value in vars(held_by).items()}
+
+
 class Field:
     """A field declared on a ``Record``. Read from rows, it is the value each row holds."""
 
@@ -847,16 +874,26 @@ class Field:
                             "rename the field and give the original as path=")
         self.name = name
 
+    def _name_in(self, owner: type) -> str:
+        """The attribute of ``owner`` that holds this field. ``name`` is the last one that it was given,
+        which may be of another record."""
+        members = _members(owner)
+        given = self.name  # read once: another thread may be giving the field another name
+        if members.get(given) is self:
+            return given
+        return next((name for name, value in members.items() if value is self), given)
+
     @overload
     def __get__(self, rows: None, owner: type) -> Field: ...
     @overload
-    def __get__(self, rows: Record, owner: type) -> Expr: ...
-    def __get__(self, rows: Record | None, owner: type) -> Field | Expr:
+    def __get__(self, rows: Record, owner: type | None = None) -> Expr: ...
+    def __get__(self, rows: Record | None, owner: type | None = None) -> Field | Expr:
         if rows is None:
             return self
+        name = self._name_in(owner or type(rows))
         path = [step.id for step in rows._path]
-        return Expr(self.kind, b.ref(rows._source.id, self.name, path),
-                    f"{path[-1] if path else rows._source.id}.{self.name}", rows._scope, rows._path)
+        return Expr(self.kind, b.ref(rows._source.id, name, path),
+                    f"{path[-1] if path else rows._source.id}.{name}", rows._scope, rows._path)
 
 
 def text(path: str | None = None, nullable: bool = False) -> Field:
@@ -899,6 +936,9 @@ def month() -> Field:
     return period()
 
 
+_FIELD_FUNCTIONS = (text, decimal, integer, boolean, date, timestamp, period, month)
+
+
 class Record:
     """What one row of a dataset holds. Subclass it and declare the fields::
 
@@ -919,7 +959,23 @@ class Record:
 
     def __init_subclass__(cls, identity: str | Sequence[str] | None = None,
                           grain: str | Sequence[str] | None = None) -> None:
-        cls._fields = {**cls._fields, **{n: f for n, f in vars(cls).items() if isinstance(f, Field)}}
+        for name, value in vars(cls).items():
+            if any(value is function for function in _FIELD_FUNCTIONS):
+                raise TypeError(f"{cls.__name__}.{name} is the function {value.__name__}; "
+                                f"call it, as in {name} = rsp.{value.__name__}()")
+        own = {name: value for name, value in vars(cls).items() if isinstance(value, Field)}
+        cls._fields = {**cls._fields, **own}
+        # Reading rows.minimum gives only the field, not the name it was read by, so a field
+        # has one name in a record. It may have another in another record. A plain class that
+        # the record takes attributes from can hold fields too.
+        names: dict[int, str] = {}
+        for name, field in _members(cls).items():
+            if not isinstance(field, Field):
+                continue
+            first = names.setdefault(id(field), name)
+            if first != name:
+                raise TypeError(f"{cls.__name__}.{name} is the same field as {first}, and a field reads one column; "
+                                "make a field for each name, such as with one call of rsp.decimal() for each")
         if identity is not None:
             cls._identity = cls._grain = b._list(identity)
         if grain is not None:
@@ -996,8 +1052,10 @@ class Record:
                                   strict=strict)
         for condition in conditions:
             mine = self._key(condition.mine, condition.name)
-            if not isinstance(mine, str):
+            if not isinstance(mine, str) and condition.key == "period":
                 raise TypeError(f"{condition.name}: {condition.mine} is calculated, and this condition reads a field")
+            if not isinstance(mine, str) and any(step not in self._path for step in condition.mine._uses):
+                raise TypeError(f"{condition.name}: calculate the value from fields of {ours.id}")
             uses += condition.mine._uses
             for value in condition.theirs:
                 if (not isinstance(value, Expr) or value._scope != target._scope
@@ -1139,12 +1197,19 @@ def source[R: Record](id: str, record: type[R], *, array: str | None = None,
             raise TypeError("give array or nested, not both; nested starts with the outermost array")
         array = nested[0][0]
     own = "" if array is None else "/"
+
+    def stored(name: str, field: Field) -> str:
+        """Where ``field`` is read from. An empty JSON pointer is a place too: the element itself."""
+        given = placed.get(name)
+        if given is None:
+            given = field.path
+        return own + name if given is None else given
     checks = []
     for check, keys in (unique or {}).items():
         checks.append(b.unique_key(check, keys))
         _known_fields(checks[-1]["keys"], record, record.__name__)
     declared = b.source(id, {
-        name: b.field(placed.get(name) or field.path or own + name, {"kind": field.kind},
+        name: b.field(stored(name, field), {"kind": field.kind},
                       field.nullable, name in header)
         for name, field in record._fields.items()
     }, record._identity, record._grain, array, checks)
@@ -1257,7 +1322,7 @@ def output(id: str, *, one_row_per: Record | Expr | Sequence[Expr], columns: Map
     ``.details()``, or the distinct values of columns of an earlier output. With columns,
     the output is a summary: those columns come first, and each of ``columns`` is a total or
     is calculated from totals, such as ``lines.billed.sum() - lines.expected.sum()``. With
-    ``[]``, the summary has one row for everything.
+    ``[]``, the summary has one row for everything, and none when there are no rows to summarise.
 
     ``eligible`` picks the source rows that take part, before any lookup. ``filter`` picks
     the finished rows to keep, and changes no total and no share.
@@ -1280,6 +1345,11 @@ def output(id: str, *, one_row_per: Record | Expr | Sequence[Expr], columns: Map
     return _summary(id, [one_row_per] if isinstance(one_row_per, Expr) else list(one_row_per), values, filter)
 
 
+# The window functions that count rows, and those that read a value column.
+_COUNTING_WINDOWS = ("row_number", "rank", "dense_rank", "running_count")
+_VALUE_WINDOWS = ("lag", "lead", "running_sum", "running_min", "running_max")
+
+
 def window(id: str, *, over: Output, columns: Mapping[str, Mapping[str, Any]]) -> Output:
     """Append window columns to an earlier output, keeping its rows in their original order.
 
@@ -1295,11 +1365,29 @@ def window(id: str, *, over: Output, columns: Mapping[str, Mapping[str, Any]]) -
     copied = [b.column(name, value._declared) for name, value in names.items()]
     windows = []
     for name, definition in columns.items():
+        what = f"window {id}: column {name!r}"
         if name in names:
-            raise TypeError(f"window column {name!r} is already in {over._id}")
-        function = definition["function"]
-        value = definition.get("value")
-        kind = "int64" if function in ("row_number", "rank", "dense_rank", "running_count") else over[value]._kind
+            raise TypeError(f"{what} is already in {over._id}")
+        _mapping(definition, what, '{"function": "row_number", "order_by": [{"field": "<column>"}]}')
+        function, value = definition.get("function"), definition.get("value")
+        if function is None:
+            raise TypeError(f'{what} needs a function, such as "function": "row_number"')
+        if not isinstance(function, str) or function not in _COUNTING_WINDOWS + _VALUE_WINDOWS:
+            raise TypeError(f"{what} has no function {function!r}; use one of "
+                            f"{', '.join(_COUNTING_WINDOWS + _VALUE_WINDOWS)}")
+        counts = function in _COUNTING_WINDOWS
+        if value is None and not counts:
+            raise TypeError(f"{what} needs a value, the column that {function} reads; {over._id} has "
+                            f"{', '.join(over._columns)}. Only {', '.join(_COUNTING_WINDOWS[:-1])} and "
+                            f"{_COUNTING_WINDOWS[-1]} do without one")
+        if "order_by" not in definition:
+            raise TypeError(f'{what} needs an order, such as "order_by": [{{"field": "<column>"}}]')
+        if value is not None and not isinstance(value, str):
+            example = "".join(f', such as "value": "{column}"' for column in list(over._columns)[:1])
+            raise TypeError(f"{what} takes the name of a column as its value{example}")
+        if not counts and value not in over._columns:
+            raise KeyError(f"{what}: output {over._id} has no column {value!r}{_suggest(value, over._columns)}")
+        kind = "int64" if counts else over[value]._kind
         names[name] = Expr(kind, {"op": "window_column"}, f"{id}.{name}", None)
         windows.append({**definition, "name": name})
     declared = b.output(id, over._id, copied, windows=windows)
@@ -1397,7 +1485,8 @@ def _row_output(id: str, rows: Record, columns: dict[str, Expr], eligible: Expr 
     complete = sorted({step.id for step in uses if step.complete and step.origin is anchor})
     return Output(id, columns, b.output(
         id, anchor.id, plain, eligibility=conditions.get("eligible"), filter=conditions.get("filter"),
-        detail=scope.through is not None, complete=complete, allocations=allocations, graduated=tiers), anchor, uses)
+        detail=scope.through is not None, detail_relationship=scope.through.id if scope.through else None,
+        complete=complete, allocations=allocations, graduated=tiers), anchor, uses)
 
 
 def _belongs(value: Expr, scope: _Scope, what: str) -> None:
@@ -1476,6 +1565,8 @@ def _summary(id: str, keys: list[Expr], columns: dict[str, Expr], filter: Expr |
             declared["filter"] = _replace(total["where"], line_value)
         if total["context"]:
             declared["context"] = True
+        if total.get("per_line"):
+            declared["per_line"] = True
         if "order_statistic" in total:
             declared["order_statistic"] = total["order_statistic"]
         measures.append({**declared, **hidden})
@@ -1516,6 +1607,9 @@ def _summary(id: str, keys: list[Expr], columns: dict[str, Expr], filter: Expr |
         anchor, inputs = lines._id, [b.column(name, lines[name]._declared) for name in names]
     declared = b.output(id, anchor, inputs, eligibility=lines._declared.get("eligibility") if from_source else None,
                         filter=kept, group_by=names, aggregates=measures, computed=computed)
+    default_order = [m["name"] for m in measures if not m.get("hidden")] + [c["name"] for c in computed]
+    if list(columns) != default_order:
+        declared["column_order"] = list(columns)
     return Output(id, {**{name: lines[name] for name in names}, **columns}, declared, lines._anchor, lines._uses, lines)
 
 

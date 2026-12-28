@@ -24,7 +24,7 @@ did. It does not qualify a later candidate.
 
 | | Supported | Experimental | Not supported |
 | --- | --- | --- | --- |
-| Python | CPython 3.12 and 3.13 (the ordinary GIL builds), from the `cp312` and `cp313` manylinux_2_28 x86_64 wheels | CPython 3.14 and local abi3 wheels | free-threaded CPython, PyPy |
+| Python | CPython 3.12 and 3.13 (the ordinary GIL builds), from the `cp312` and `cp313` manylinux_2_28 x86_64 wheels | CPython 3.14, from source only, and local abi3 wheels | free-threaded CPython, PyPy |
 | Operating system | Linux x86_64 with glibc 2.28 or later | Windows x86_64 ([windows.md](windows.md)), Linux ARM64, and macOS Apple Silicon source builds pending native qualification | musl |
 | Node.js | | Node 22 and 24 built from source ([node.md](node.md)); Linux glibc x86_64 tested in local CI; Windows x86_64, Linux ARM64, and macOS Apple Silicon pending native qualification; not published | Browsers, Deno, Bun |
 | Rust | | The `iresiphi` crate, built from source with Rust 1.94.0 ([rust.md](rust.md)); not published | |
@@ -78,9 +78,9 @@ Silicon, and Windows x86_64.
 | One table of a SQLite file | Supported | Yes |
 | Parquet files and Arrow IPC files or streams | Experimental | No: the wheel suite needs PyArrow, which the offline check does not install. The Rust suite reads them. |
 | PyArrow tables, pandas and Polars dataframes (`arrow_table`) | Experimental | No: needs PyArrow |
-| PostgreSQL tables and views over TCP or a local Unix socket | Experimental | No, requires a live server |
-| Azure Blob, ADLS Gen2, S3 and GCS file sources | Experimental | No, requires a cloud store or emulator |
-| Snowflake tables through a named connection profile ([snowflake.md](snowflake.md)) | Experimental | No, requires a live Snowflake account |
+| PostgreSQL tables and views over TCP or a local Unix socket | Experimental, included in PyPI wheels | No, requires a live server |
+| Azure Blob, ADLS Gen2, S3 and GCS file sources | Experimental, included in PyPI wheels | No, requires a cloud store or emulator |
+| Snowflake tables through a named connection profile ([snowflake.md](snowflake.md)) | Experimental, source builds only | No connector in PyPI wheels |
 
 Cloud file bindings use the existing file helpers. For example,
 `rsp.csv("s3://sales-bucket/monthly/")` expands the prefix and reads its objects in key
@@ -103,6 +103,13 @@ all columns (the declared uncompressed length when a buffer is compressed), and 
 running total of dictionary bytes against `limits.engine_bytes`, and refuses the input
 with `RESOURCE_LIMIT` when one is over. Nested values and floating-point
 columns cannot be projected.
+
+Old Parquet files, and some that Spark writes, hold timestamps as `INT96`. They are read
+exactly from `1677-09-21T00:12:43.145224192Z` to `2262-04-11T23:47:16.854775807Z`. One
+outside that range is refused with `INVALID_TIMESTAMP`. When the file itself says that
+the column is read in a larger unit, the range is what a 64-bit count of that unit can
+hold. A run looks at the columns that it projects, and `inspect` at every column that is
+not inside another. Write such a column with 64-bit timestamps in microseconds instead.
 
 ### PostgreSQL limits
 
@@ -139,3 +146,5 @@ runs from an empty directory with only the wheel installed, and needs no network
 [quickstart](quickstart.md) reads a live API, so the checks run it on invented responses. Release qualification also runs two recipe
 workflows from public instructions, freight review and a non-freight operational report
 ([#205](https://github.com/andrew3stedall/iresiphi/issues/205)).
+
+Snowflake filters run locally even when `explain` reports eligibility pushdown.

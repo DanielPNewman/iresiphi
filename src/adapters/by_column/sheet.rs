@@ -188,6 +188,7 @@ pub(super) struct Top {
     pub(super) before: Vec<u8>,
     pub(super) extent: Extent,
     pub(super) has_formulas: bool,
+    pub(super) headers: Vec<String>,
     /// Where the row after the one with the names starts.
     pub(super) next: usize,
 }
@@ -299,6 +300,7 @@ impl<'a> SheetReader<'a> {
             before: text[..start].to_vec(),
             extent: finder.extent,
             has_formulas: finder.has_formulas,
+            headers: names.into_keys().collect(),
             next: at,
         })
     }

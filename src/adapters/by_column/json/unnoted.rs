@@ -31,7 +31,18 @@ impl JsonReader<'_> {
             let found = self.scalar(text, at)?;
             for &(source, node) in cursors {
                 self.found(text, source, node, found);
-                if found.kind != Kind::Null {
+                if found.kind == Kind::Null {
+                    // A null ancestor supplies the nullable descendants, even for
+                    // inherited fields which wait until there are child records.
+                    let wanted = &self.wanted[source];
+                    for step in &wanted.nodes[node].next {
+                        for field in wanted.from(step.to).0 {
+                            if wanted.fields[field].1.nullable {
+                                self.field(text, source, field, found);
+                            }
+                        }
+                    }
+                } else {
                     self.lead_nowhere(text, source, node, Kind::IntoScalar);
                 }
             }
@@ -73,6 +84,13 @@ impl JsonReader<'_> {
                 Some((source, next))
             });
             let next: Cursors = next.collect();
+            for &(source, node) in cursors {
+                if self.wanted[source].unread_key(node, &key)
+                    && let Ok(name) = std::str::from_utf8(&key)
+                {
+                    self.unread_columns[source].insert(name);
+                }
+            }
             if !seen.insert(key.into()) {
                 return Err(Halt::Invalid);
             }

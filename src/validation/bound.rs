@@ -214,6 +214,7 @@ const DATA_CHECKS: [(&str, &[&str]); 4] = [
             "INVALID_SQLITE",
             "XLSX_QUANTIZATION_REQUIRED",
             "XLSX_CELL_ERROR",
+            "XLSX_MERGED_CELL",
             "FORMULA_CACHE_MISSING",
         ],
     ),
@@ -294,6 +295,16 @@ pub fn validate_bound_with_cancel<C: Cancellation + ?Sized>(
     report.checks.push(schema);
     if go_on && data_checks == DataChecks::Full {
         let run = crate::engine::ExecutionContext::default().run(recipe, bindings, policy, cancel);
+        if let Some(sources) = run.manifest["sources"].as_object() {
+            report.unread_columns = sources
+                .iter()
+                .filter_map(|(id, read)| {
+                    let unread =
+                        serde_json::from_value(read.get("unread_columns")?.clone()).ok()?;
+                    Some((id.clone(), unread))
+                })
+                .collect();
+        }
         let checks = checks_of_run(run);
         report.valid = checks.iter().all(|c| c.status == CheckStatus::Passed);
         report.checks.retain(|c| c.id != "data");
@@ -332,7 +343,7 @@ fn schema_check(
         Ok(n) => (
             CheckStatus::Passed,
             format!(
-                "{n} bound sources: CSV headers, XLSX sheets and header rows, JSON array and required header pointers; no records decoded, so record fields and values are checked only with data_checks full"
+                "{n} bound sources: CSV headers, XLSX sheets and header rows, JSON array and required header pointers, and the fields of a JSON document that is one record; the fields and values of other records are checked only with data_checks full"
             ),
         ),
         Err(_) if cancelled => (

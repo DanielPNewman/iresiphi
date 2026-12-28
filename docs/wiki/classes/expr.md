@@ -393,7 +393,7 @@ Aggregate values across `.details()` rows or across the rows of a group when sum
 #### Syntax
 
 ```python
-expr.sum(where: Expr | None = None) -> Expr
+expr.sum(where: Expr | None = None, *, per_line: bool = False) -> Expr
 expr.min(where: Expr | None = None) -> Expr
 expr.max(where: Expr | None = None) -> Expr
 ```
@@ -401,6 +401,7 @@ expr.max(where: Expr | None = None) -> Expr
 #### Arguments
 
 - **`where`** *(optional, default `None`)*: Boolean `Expr` in the same detail/output scope picking which rows participate in this total only. The filter decides first: a line it leaves out cannot fail the measure, even when its value cannot be calculated. What the line read still counts toward its status.
+- **`per_line`** applies to sums of output rows. Set it to `True` when a charge applies once for each input row, such as a looked-up base fee plus a weight-based charge or a charge subject to a minimum.
 
 #### Returns
 
@@ -411,7 +412,7 @@ An [`Expr`](expr.md) in the parent (or summary group) scope.
 - `sum()` requires a numeric (`decimal` or `integer`) expression; `min()` and `max()` work on any comparable type.
 - Calling `.sum()`, `.min()`, or `.max()` on a value that already has one value per row (not from `.details()` or an earlier `Output`) raises `TypeError`.
 - On `.details()` rows, `expr` and `where` may only read fields of the detail source itself (not lookups or nested totals).
-- When summarizing an earlier `Output`, summing a column that came purely from a lookup (repeated across rows) raises `TypeError` to prevent double-counting; use [`.single()`](#single) or multiply by a row-owned quantity first.
+- When summarizing an earlier `Output`, the default sum rejects values that may repeat a lookup amount. Use [`.single()`](#single) for a value every row in the group shares. Use `review.expected.sum(per_line=True)` for an expected charge incurred on each row.
 
 #### Example
 
@@ -582,7 +583,7 @@ These top-level `iresiphi` functions also produce `Expr` values:
 | `rsp.join_text(values, separator="")` | Text values one after another, with `separator` between them. | [Values](../writing/values.md#join_text) |
 | `rsp.case(when, then, otherwise)` | Conditional value (`then` where `when` is true, else `otherwise`). | [Values](../writing/values.md#case) |
 | `rsp.count(what, where=None)` | Count `.details()` rows, `Output` rows, or non-null values of an `Expr`. | [Values](../writing/values.md#count) |
-| `rsp.status(rows=None)` | Row resolution status (`"matched"`, `"unmatched"`, `"ambiguous"`, `"duplicate"`, `"unresolved"`). | [Outputs](../writing/outputs.md#status) |
+| `rsp.status(rows=None)` | Row resolution status (`"matched"`, `"unmatched"`, `"ambiguous"`, `"duplicate"`; `"unresolved"` and `"incomplete"` for summary rows). `rsp.status() != "matched"` finds every problem row. | [Outputs](../writing/outputs.md#status) |
 | `rsp.graduated(quantity, *, lower, upper, rate, bounds, scale, rounding="half_even")` | Evaluate marginal charges across bands of a looked-up `.details()` tier schedule. | [Populations and Shares](../writing/populations-and-shares.md#other-calendars-and-graduated-charges) |
 | `rsp.allocate(quantity, *, by, scale, residual, among=None, null_weight=None, unallocated=None)` | Share a looked-up quantity across population rows with exact conservation. | [Populations and Shares](../writing/populations-and-shares.md#allocate) |
 

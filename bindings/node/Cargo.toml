@@ -14,8 +14,8 @@ iresiphi = { path = "../..", features = ["snowflake"] }
 mimalloc = { version = "=0.1.52", default-features = false, features = ["v2", "local_dynamic_tls"] }
 napi = { version = "=2.16.17", default-features = false, features = ["napi6", "async"] }
 napi-derive = "=2.16.13"
-serde = "=1.0.229"
-serde_json = { version = "=1.0.154", features = ["arbitrary_precision"] }
+serde = "=1.0.230"
+serde_json = { version = "=1.0.157", features = ["arbitrary_precision"] }
 
 [build-dependencies]
 napi-build = "=2.1.6"

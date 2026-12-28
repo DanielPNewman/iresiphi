@@ -95,7 +95,18 @@ fn compare_files(
         load.read.settle(&load.late);
     }
     let read_all = AssertUnwindSafe(|| {
-        let whole = read(&run, 1, Sizes::of_run(), &Hashing::new(0));
+        let mut whole = read(&run, 1, Sizes::of_run(), &Hashing::new(0));
+        // Both have to find the same field that no record has. The rows are compared all the
+        // same, as they are what a binding gets that allows it.
+        for (id, outcome) in &mut whole {
+            let pieces = in_pieces.get_mut(id).and_then(|o| o.load.as_mut().ok());
+            let (Some(pieces), Ok(load)) = (pieces, &mut outcome.load) else {
+                continue;
+            };
+            let said = |absent: Option<Error>| absent.map(|error| error.message);
+            let (pieces, load) = (pieces.absent.take(), load.absent.take());
+            assert_eq!(said(pieces), said(load), "{:?}", shown());
+        }
         let mut kept = read_all(&run, whole)?;
         std::mem::take(&mut kept.late).settle(&mut kept.reads);
         Ok::<_, Error>(kept)

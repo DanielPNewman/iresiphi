@@ -10,7 +10,7 @@ pub use crate::bundle::{
     DeliveryCleanup, DeliveryFailure, Leftover, Published, Skipped, StagingCleanup, publish_bundle,
 };
 pub use crate::bundle_columnar::BundleFormat;
-pub use crate::bundle_reader::{read_bundle, visit_bundle_rows};
+pub use crate::bundle_reader::{OrderedTable, ordered_tables, read_bundle, visit_bundle_rows};
 use crate::{
     bundle::{
         MANIFEST_FILE, SCHEMA_FILE, bundle_file_name, fail, io_error, lexical, under_output_root,

@@ -39,12 +39,13 @@ const files = {
   reasons: 'code,label\nd,damaged\nl,late\n',
 };
 const some = (...names) => Object.fromEntries(names.map(name => [name, files[name]]));
-const SIGNS = '31fe0abd41c927ee011d7ba7e215ef2e2934ec93f0eecc3cc575c5cfa19dc2b3';
-const QUOTIENTS = '4b16fb4622b98021a16b7033a332d7747dbf1d5192d43f6a64d1df4413a21d74';
+const SIGNS = '00eb64cc14819fbd10039d0df6c0f7fe8e1ff731183b9aa733f757e1f0bdd14e';
+const QUOTIENTS = '475eefce7fd9c825acb2d3914867dcaedb76752ed169300f53c5915a3e213fbe';
 const TEXTS = 'f9cb268fc45e782af780667703a6be409693fb63a2ffc3365a1506be5bca07cb';
 const KEYS = '34c73e870e08a79c73ff458245a4fdf2c52cf2ae67a63a0c5dddbaafd812e97d';
-const MEANS = '19bc60bcdcf3f034e1ec54be5928ed125527d77b46c5e06eb6c61820a477cdc6';
-const DATES = '9538ba665a2dd6fb55da9d36519430655a1cd9d534941521677b95a3ca5d9879';
+const MEANS = '49ee19208bba35818dfd429f52d8c14f57f78fb458e0df61c438fdaca448c084';
+const DATES = '07a1f8d7756a916349ecd2aba74be5833cfc6846bc25b4c288532c651b78e3ab';
+const WHOLE_ELEMENTS = '677046e681e59fcd00e1f3872815e186df8c671b1ecd864dbae33bed0f0b9952';
 /** Each line's price on the day it was sold. */
 const priced = () => lines.lookup(prices, {on: {sku: lines.sku}, when: rsp.validOn(lines.sold, prices.start, prices.end)});
 
@@ -328,6 +329,15 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
     assert.deepEqual(column(out, 'price'), ['10.00', '10.00', '12.50']);
   });
 
+  test('a calculated date chooses an interval without equality keys', async () => {
+    const price = lines.lookup(prices, {when: rsp.validOn(lines.sold.addDays(1), prices.start, prices.end)});
+    const {out} = await collect(oneOutput(lines, {price: price.price}), {
+      lines: 'id,sku,quantity,sold\n1,A,2,2026-01-31\n',
+      prices: 'id,sku,price,start,end\n1,A,10,2026-01-01,2026-02-01\n2,A,20,2026-02-01,\\N\n',
+    });
+    assert.deepEqual(column(out, 'price'), ['20']);
+  });
+
   test('two lookups of one target', async () => {
     const moves = rsp.source('moves', rsp.record({id: rsp.text(), origin: rsp.text(), destination: rsp.text()}, {identity: 'id'}));
     const places = rsp.source('places', rsp.record({code: rsp.text(), city: rsp.text()}, {identity: 'code'}));
@@ -344,9 +354,9 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
       id: rsp.text(), low: rsp.decimal(), high: rsp.decimal({nullable: true}), first: rsp.integer(), last: rsp.integer(),
     }, {identity: 'id'}));
     const band = parcels.lookup(bands, {when: [
-      rsp.inRange(parcels.weight, bands.low, bands.high), rsp.inRange(parcels.zone, bands.first, bands.last, 'inclusive')]});
+      rsp.inRange(parcels.weight.times('0.5'), bands.low, bands.high), rsp.inRange(parcels.zone, bands.first, bands.last, 'inclusive')]});
     const {out} = await collect(oneOutput(parcels, {band: band.id}),
-      {parcels: 'id,weight,zone\n1,5,2\n2,10,2\n3,1,9\n', bands: 'id,low,high,first,last\na,0,10,1,2\nb,10,\\N,1,2\n'});
+      {parcels: 'id,weight,zone\n1,10,2\n2,20,2\n3,2,9\n', bands: 'id,low,high,first,last\na,0,10,1,2\nb,10,\\N,1,2\n'});
     assert.deepEqual(column(out, 'band'), ['a', 'b', null]);
   });
 
@@ -369,6 +379,28 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
     const reason = refund.lookup(reasons, {on: {code: refund.reason}});
     const {out} = await collect(oneOutput(refund, {id: refund.id, why: reason.label}), some('lines', 'refunds', 'reasons'));
     assert.deepEqual(column(out, 'why'), ['damaged', 'late', 'damaged']);
+  });
+
+  test('a charge that applies per line can include a looked-up fee', async () => {
+    const rate = priced();
+    const charge = rate.price.plus(lines.quantity.times(rate.price));
+    const cost = rsp.case(charge.lessThan('40'), '40', charge);
+    const review = rsp.output('review', {oneRowPer: lines, columns: {cost}});
+    assert.throws(() => review.cost.sum(), /perLine: true/);
+    const total = rsp.output('total', {oneRowPer: [], columns: {cost: review.cost.sum({perLine: true})}});
+    const result = await collect(rsp.recipe('charges', [review, total]), some('lines', 'prices'));
+    assert.equal(result.total[0].cost, '130.00');
+  });
+
+  test('an unrelated detail relationship leaves the selected parents intact', async () => {
+    const refund = lines.details(refunds, {on: {line: lines.id}});
+    const review = rsp.output('review', {oneRowPer: refund, columns: {id: refund.id}});
+    const byReason = reasons.details(refunds, {on: {reason: reasons.code}});
+    const totals = rsp.output('totals', {oneRowPer: reasons, columns: {amount: byReason.amount.sum()}});
+    const before = await collect(rsp.recipe('refunds', review), some('lines', 'refunds'));
+    const after = await collect(rsp.recipe('refunds', [review, totals]), some('lines', 'refunds', 'reasons'));
+    assert.deepEqual(after.review, before.review);
+    assert.deepEqual(column(after.review, '_status'), ['matched', 'matched', 'matched']);
   });
 
   test('eligible and filter', async () => {
@@ -474,6 +506,19 @@ describe('what each part of the vocabulary means when a recipe runs', () => {
       {number: 'o1', items: [{id: '1', cost: '2.50'}, {id: '2', cost: '3'}]}, {number: 'o2', items: [{id: '1', cost: '4'}]}]})});
     assert.deepEqual(out.map(row => [row.order, row.amount]), [['o1', '2.50'], ['o1', '3'], ['o2', '4']]);
   });
+
+  test('a list of plain values', async () => {
+    // tests/python_authoring.py makes the same recipe and expects the same hash.
+    const Whole = rsp.record({number: rsp.text({path: ''})}, {identity: 'number'});
+    const Named = rsp.record({number: rsp.text()}, {identity: 'number'});
+    for (const [record, layout] of [[Whole, {array: ''}], [Named, {array: '', fields: {number: ''}}], [Named, {nested: [['', {number: ''}]]}]]) {
+      const invoices = rsp.source('invoices', record, layout);
+      const recipe = oneOutput(invoices, {number: invoices.number});
+      assert.equal(recipe.hash, WHOLE_ELEMENTS);
+      const {out} = await collect(recipe, {invoices: '["INV-1", "INV-2"]'});
+      assert.deepEqual(out.map(row => [row.number, row._status]), [['INV-1', 'matched'], ['INV-2', 'matched']]);
+    }
+  });
 });
 
 const Store = rsp.record({id: rsp.text(), region: rsp.text(), size: rsp.integer({nullable: true})}, {identity: 'id'});
@@ -506,7 +551,7 @@ describe('populations', () => {
       [['N', '2026-01', '10.00', 0], ['N', '2026-02', '20.00', 0], ['S', '2026-01', '9.00', 0], ['S', '2026-02', '9.00', 0]]);
     // The goal is one number however many stores repeat it, and however it is named.
     for (const value of [shares.goal, shares.goal.plus(0), regions.goal, regions.goal.plus(0), regions.left])
-      assert.throws(() => value.sum(), /read the one value they share with .single\(\)/);
+      assert.throws(() => value.sum(), /sum at its original grain/);
     regions.share.sum();
   });
   test('allocate', async () => {
@@ -636,8 +681,8 @@ describe('a mistake the compiler cannot see fails on the line that holds it', ()
   fails('prices.sku is text, but lines.quantity is decimal', () => lines.lookup(prices, {on: {sku: lines.quantity}}));
   fails('on.sku: rows match on fields, and A is not one', () => lines.lookup(prices, {on: {sku: 'A'}}));
   fails('reads none', () => lines.lookup(prices, {on: {sku: rsp.constant('text', 'A')}}));
-  fails('validOn(): case(lines.sku.equals("A"), lines.sold, lines.sold) is calculated', () => lines.lookup(prices, {on: {sku: lines.sku},
-    when: rsp.validOn(rsp.case(lines.sku.equals('A'), lines.sold, lines.sold), prices.start, prices.end)}));
+  fails("validOn(): calculate the value from fields of lines", () => lines.lookup(prices, {on: {sku: lines.sku},
+    when: rsp.validOn(rsp.coalesce(price.start, lines.sold).addDays(1), prices.start, prices.end)}));
   fails('on.prices.sku.trim(): prices.sku is not a value of lines rows', () => lines.lookup(prices, {on: [[prices.sku.trim(), prices.sku]]}));
   fails('lines.sku.trim() is not a value of prices rows', () => lines.lookup(prices, {on: [[lines.sku.trim(), lines.sku]]}));
   fails('is not a value of lines_prices rows', () => price.lookup(reasons, {on: {code: lines.sku.trim()}}));
@@ -654,7 +699,7 @@ describe('a mistake the compiler cannot see fails on the line that holds it', ()
   // Summaries.
   fails('q: review.quantity has many values for each row; total it', () => summary({q: review.quantity}));
   fails('x totals nothing', () => summary({q: 'none'}));
-  fails('read the one value they share with .single()', () => review.price.sum());
+  fails('perLine: true', () => review.price.sum());
   fails('review.price.plus(review.quantity) comes from a lookup', () => review.price.plus(review.quantity).sum());
   fails('status is read by where and filter', () => rsp.status(review).max());
   fails('x totals nothing; give it a column such as count(by_sku)', () => rsp.output('x', {oneRowPer: bySku.sku, columns: {}}));

@@ -108,14 +108,19 @@ pub(super) fn read_all(
     }
     run.cloud.clear();
     let mut kept = Kept::default();
+    let mut absent = None;
     for source in reading_order(recipe, plan) {
         check_cancel(cancel).map_err(|e| tag_source(e, &source.id))?;
         let binding = &bindings[&source.id];
-        let load = match by_column.remove(&source.id) {
+        let mut load = match by_column.remove(&source.id) {
             Some(outcome) => outcome.counted(source, binding, &mut used, &policy.limits)?,
             None => run.load(source, binding, &kept.rows, &mut used)?,
         };
+        absent = absent.or_else(|| load.absent.take());
         kept.add(source, load);
+    }
+    if let Some(error) = absent {
+        return Err(error);
     }
     Ok(kept)
 }
@@ -224,6 +229,7 @@ pub(crate) fn read_for_run(
     policy: &Policy,
     cancel: &AtomicBool,
 ) -> Result<Kept> {
+    super::bindings::check_absences(recipe, bindings)?;
     let expanded = super::cloud_store::expand_bindings(bindings, policy, cancel)?;
     materialize_sources(recipe, &expanded, policy, cancel)
 }

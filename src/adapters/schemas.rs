@@ -43,6 +43,7 @@ pub fn inspect_schemas_with_cancel(
     policy: &Policy,
     cancel: &AtomicBool,
 ) -> Result<usize> {
+    super::bindings::check_absences(recipe, bindings)?;
     let expanded_bindings = super::cloud_store::expand_bindings(bindings, policy, cancel)?;
     let bindings = &expanded_bindings;
     let mut total = 0;
@@ -97,11 +98,13 @@ pub fn inspect_schemas_with_cancel(
         }
         let subject = |e| tag_source(e, &source.id).with_check("source_schema");
         check_settings(binding).map_err(subject)?;
+        let mut supplied = vec![false; source.projection.fields.len()];
         for (number, path) in (1..).zip(binding.path.iter()) {
             inspect_schema(
                 source,
                 binding,
                 path,
+                &mut supplied,
                 policy,
                 &mut total,
                 &mut expanded,
@@ -110,6 +113,9 @@ pub fn inspect_schemas_with_cancel(
                 cancel,
             )
             .map_err(|e| subject(in_file(e, &binding.path, number)))?;
+        }
+        if binding.adapter == Adapter::Json && source.projection.array.is_none() {
+            super::bindings::check_supplied(source, binding, |i| supplied[i]).map_err(subject)?;
         }
     }
     Ok(recipe.sources.len())
@@ -121,6 +127,7 @@ fn inspect_schema(
     source: &Source,
     binding: &Binding,
     path: &SourceFile,
+    supplied: &mut [bool],
     policy: &Policy,
     total: &mut usize,
     expanded: &mut usize,
@@ -151,11 +158,11 @@ fn inspect_schema(
             };
             source.projection.check_json_projection()?;
             if let Some(root) = shared {
-                return inspect_json(source, root.clone()?);
+                return inspect_json(source, root.clone()?, supplied);
             }
             let bytes = json_document(binding, read()?, cancel)?;
             json_preflight(&bytes, &policy.limits, cancel)?;
-            inspect_json(source, json_root(&bytes)?)
+            inspect_json(source, json_root(&bytes)?, supplied)
         }
         Adapter::Arrow | Adapter::Parquet => {
             super::columnar::inspect_schema(source, binding, &read()?, &policy.limits, cancel)
@@ -192,13 +199,8 @@ pub(super) fn missing_column<'h>(
     headers: impl IntoIterator<Item = &'h str>,
     policy: &Policy,
 ) -> Error {
-    let read: BTreeSet<&str> = source
-        .projection
-        .fields
-        .values()
-        .map(|f| f.path.strip_prefix('/').unwrap_or(&f.path))
-        .collect();
-    let unread: Vec<&str> = headers.into_iter().filter(|h| !read.contains(h)).collect();
+    let unread: Vec<_> =
+        unread_headers(Adapter::Csv, source, headers, std::iter::empty()).collect();
     let field = match name == path {
         true => String::new(),
         false => format!(" for field {name}"),
@@ -226,9 +228,81 @@ pub(super) fn missing_column<'h>(
             unread
                 .iter()
                 .take(CANDIDATES)
-                .map(|h| serde_json::Value::String((*h).to_owned()))
+                .map(|name| serde_json::Value::String((*name).to_owned()))
                 .collect(),
         )
+}
+
+/// Headers that neither the projection nor a binding's record filter uses.
+pub(super) fn unread_headers<'h>(
+    adapter: Adapter,
+    source: &Source,
+    headers: impl IntoIterator<Item = &'h str>,
+    filter: impl IntoIterator<Item = &'h str>,
+) -> impl Iterator<Item = &'h str> {
+    let read: BTreeSet<String> = source
+        .projection
+        .fields
+        .values()
+        .map(|field| crate::placement::column(adapter, field).to_owned())
+        .collect();
+    let filter: BTreeSet<_> = filter.into_iter().collect();
+    headers
+        .into_iter()
+        .filter(move |name| !read.contains(*name) && !filter.contains(name))
+}
+
+/// Limit memory held by files with many different JSON keys or very long headings.
+/// Keep the same names whether one reader sees all of them or several merge their sets.
+#[derive(Clone, Default)]
+pub(super) struct UnreadNames {
+    names: BTreeSet<String>,
+    truncated: bool,
+}
+
+impl UnreadNames {
+    pub(super) fn insert(&mut self, name: &str) {
+        const MAX_NAMES: usize = 1024;
+        const MAX_NAME_BYTES: usize = 256;
+        if name.len() > MAX_NAME_BYTES {
+            self.truncated = true;
+        } else if self.names.len() < MAX_NAMES {
+            if !self.names.contains(name) {
+                self.names.insert(name.to_owned());
+            }
+        } else if !self.names.contains(name) {
+            self.truncated = true;
+            if self.names.last().is_some_and(|last| name < last.as_str()) {
+                self.names.pop_last();
+                self.names.insert(name.to_owned());
+            }
+        }
+    }
+
+    pub(super) fn merge(&mut self, other: &Self) {
+        self.truncated |= other.truncated;
+        for name in &other.names {
+            self.insert(name);
+        }
+    }
+
+    pub(super) fn report(self, diagnostic_values: bool) -> super::UnreadColumns {
+        super::UnreadColumns {
+            count: self.names.len(),
+            names: diagnostic_values.then(|| self.names.into_iter().collect()),
+            truncated: self.truncated,
+        }
+    }
+}
+
+impl<'a> FromIterator<&'a str> for UnreadNames {
+    fn from_iter<T: IntoIterator<Item = &'a str>>(iter: T) -> Self {
+        let mut names = Self::default();
+        for name in iter {
+            names.insert(name);
+        }
+        names
+    }
 }
 
 /// Check that the header record names every declared column once.
@@ -319,10 +393,14 @@ fn inspect_xlsx(
 
 /// Check that the document has the declared array and the fields read beside it. A
 /// field of each record is data, which is not read here.
-fn inspect_json(source: &Source, root: &serde_json::value::RawValue) -> Result<()> {
+fn inspect_json(
+    source: &Source,
+    root: &serde_json::value::RawValue,
+    supplied: &mut [bool],
+) -> Result<()> {
     let projection = &source.projection;
     if let Some(array) = &projection.array {
-        let found = raw_json_lookup(root, array)?;
+        let found = raw_json_lookup(root, array, false)?;
         if !found.is_some_and(|v| v.get().trim_start().starts_with('[')) {
             return Err(missing("JSON array", array));
         }
@@ -330,12 +408,19 @@ fn inspect_json(source: &Source, root: &serde_json::value::RawValue) -> Result<(
     // Without an array the document is the one record, so a field that is not a
     // header is checked with the words a run uses for a record's field.
     let whole_document = projection.array.is_none();
+    if whole_document {
+        for (flag, field) in supplied.iter_mut().zip(projection.fields.values()) {
+            if field.nullable && !*flag {
+                *flag = raw_json_lookup(root, &field.path, true)?.is_some();
+            }
+        }
+    }
     let checked = projection
         .fields
         .iter()
         .filter(|(_, f)| (f.header || whole_document) && !f.nullable);
     for (name, field) in checked {
-        match raw_json_lookup(root, &field.path)? {
+        match raw_json_lookup(root, &field.path, false)? {
             None if field.header => {
                 return Err(missing("JSON field", &field.path).with_remediation(JSON_PATH_HINT));
             }

@@ -1,6 +1,6 @@
 {
  "about": "Invented responses in the shape of the FPL API, and results worked out from them by hand. Totals are player, team, games, points, average, best. Rolling is player, gameweek, points, average of three, status.",
- "hash": "e719eb6496af9e59cfa410eae8b11f0fcd687aeac28400b25f3793f74e27b801",
+ "hash": "4d18f0131cb672bca41e93b1c0ae25b1ac72b24af198dcc291339eea0bbc95c0",
  "responses": {
   "bootstrap-static": {"events": [
     {"id": 1, "name": "Gameweek 1", "finished": true},
