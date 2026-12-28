@@ -27,6 +27,8 @@ pub(super) struct Int96Column {
     /// The open row group. It is read to its end, as the Parquet reader does, and not to the
     /// number of records that the metadata gives, which can be wrong.
     reader: Option<ColumnReaderImpl<Int96Type>>,
+    /// Whether the last read gave fewer records than it was asked for.
+    was_short: bool,
     /// How many records were looked at.
     seen: usize,
 }
@@ -61,6 +63,7 @@ impl Int96Column {
             unit,
             groups,
             reader: None,
+            was_short: false,
             seen: 0,
         })
     }
@@ -81,8 +84,14 @@ impl Int96Column {
             let most = records - looked;
             let read = reader.read_records(most, Some(&mut levels), None, &mut values);
             let (read, ..) = read.map_err(|_| broken())?;
-            if read == 0 {
+            // A page without values stops a read too, and the Parquet reader then tries again.
+            // Only two such reads after each other are the end.
+            let ended = read == 0 && self.was_short;
+            self.was_short = read < most;
+            if ended {
                 self.reader = None;
+            }
+            if read == 0 {
                 continue;
             }
             if let Some(at) = values.iter().position(|value| !fits(value, self.unit)) {
@@ -112,6 +121,7 @@ impl Int96Column {
             return Err(broken());
         };
         self.reader = Some(reader);
+        self.was_short = false;
         Ok(())
     }
 

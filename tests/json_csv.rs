@@ -1554,9 +1554,17 @@ fn columnar_dates_end_where_the_calendar_of_other_files_does() {
 /// read in `unit`. Without one it says nothing, and also has groups without columns, one with the name of a column, which
 /// the schema of Arrow leaves out.
 fn int96_file(times: &[Option<(i32, u64)>], unit: Option<arrow_schema::TimeUnit>) -> Vec<u8> {
+    int96_file_with(times, unit, Default::default())
+}
+
+fn int96_file_with(
+    times: &[Option<(i32, u64)>],
+    unit: Option<arrow_schema::TimeUnit>,
+    mut properties: parquet::file::properties::WriterPropertiesBuilder,
+) -> Vec<u8> {
     use arrow_schema::{DataType, Field, Schema};
     use parquet::data_type::{ByteArray, ByteArrayType, Int96, Int96Type};
-    use parquet::file::{metadata::KeyValue, properties::WriterProperties};
+    use parquet::file::metadata::KeyValue;
     use parquet::{file::writer::SerializedFileWriter, schema::parser::parse_message_type};
     let int96 = |(day, nanos): (i32, u64)| {
         let mut value = Int96::new();
@@ -1567,7 +1575,6 @@ fn int96_file(times: &[Option<(i32, u64)>], unit: Option<arrow_schema::TimeUnit>
     let empty = unit.map_or("optional group empty {} optional group at {}", |_| "");
     let columns = "required binary id (UTF8); optional int96 at; required int96 other;";
     let schema = parse_message_type(&format!("message m {{ {empty} {columns} }}")).unwrap();
-    let mut properties = WriterProperties::builder();
     if let Some(unit) = unit {
         let time = DataType::Timestamp(unit, None);
         let read_as = Schema::new(vec![
@@ -1724,6 +1731,56 @@ fn old_parquet_timestamps_are_read_past_a_wrong_number_of_records() {
             "{counts:?} {error:?}"
         );
     }
+}
+
+/// The Parquet `file` with no values in the first page of each column of the second row group,
+/// which has two there, so that a reader goes on with the next page.
+fn with_empty_pages(mut file: Vec<u8>) -> Vec<u8> {
+    let bytes = bytes::Bytes::copy_from_slice(&file);
+    let metadata = parquet::file::metadata::ParquetMetaDataReader::new().parse_and_finish(&bytes);
+    for column in metadata.unwrap().row_group(1).columns() {
+        // The header has the kind of the page, its two sizes, and then the number of values.
+        let mut at = column.data_page_offset() as usize;
+        assert_eq!(file[at..at + 2], [0x15, 0]);
+        at += 2;
+        for _size in 0..2 {
+            at += 1;
+            while file[at] >= 0x80 {
+                at += 1;
+            }
+            at += 1;
+        }
+        assert_eq!(file[at..at + 3], [0x2c, 0x15, 4]);
+        file[at + 2] = 0;
+    }
+    file
+}
+
+#[test]
+fn old_parquet_timestamps_are_read_past_a_page_without_values() {
+    let properties = || {
+        let properties = parquet::file::properties::WriterProperties::builder();
+        let properties = properties.set_dictionary_enabled(false);
+        let properties = properties.set_write_batch_size(1);
+        properties.set_data_page_row_count_limit(2)
+    };
+    let fields = json!({"id": string("id"),
+        "at": {"path": "at", "data_type": {"kind": "timestamp"}, "nullable": true}});
+    let read = |times: &[Option<(i32, u64)>]| {
+        let file = with_empty_pages(int96_file_with(times, None, properties()));
+        let one = One::new("parquet", &file, None, fields.clone());
+        one.setting("timezone", json!("UTC")).read()
+    };
+    let mut times = vec![Some((0, 0)); 7];
+    times[4] = None;
+    // The groups have 1 record and 7, of which the first two are in the page.
+    assert_eq!(read(&times).unwrap().len(), 6);
+    times[5] = Some((2_932_896, 0));
+    let error = read(&times).unwrap_err();
+    assert!(
+        error.message.contains("record 5, column at has"),
+        "{error:?}"
+    );
 }
 
 #[test]
