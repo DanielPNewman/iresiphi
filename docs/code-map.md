@@ -344,3 +344,5 @@ compares uploaded files with it. `scripts/ci/test_release.py` tests both.
 
 `scripts/release/replay.py` verifies an installed wheel against the separate
 two-workflow validation folder.
+
+`scripts/bench/node.cjs` times native result delivery and timer delays on Node.

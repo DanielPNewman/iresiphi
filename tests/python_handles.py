@@ -231,6 +231,7 @@ class Handles(unittest.TestCase):
             with self.assertRaises(iresiphi.IresiphiError) as raised:
                 result.batch("lines_out", rows=101)
             self.assertEqual(raised.exception.code, "RESOURCE_LIMIT")
+            self.assertIn("limits.batch_rows", raised.exception.loosens)
             rows = [row for batch in result.batches("lines_out") for row in batch]
             self.assertEqual(len(rows), self.ROWS)
             self.assertEqual(sorted(r["id"] for r in rows), [f"{i:05d}" for i in range(self.ROWS)])
