@@ -23,6 +23,7 @@ mod leave_out;
 mod loading;
 mod materialize;
 mod ndjson;
+mod parquet_int96;
 mod postgres;
 #[cfg(test)]
 mod reader_cases;
