@@ -94,10 +94,15 @@ pub(super) fn combined_ownership(
         if product && has(Ownership::Owned) {
             return Ownership::Owned;
         }
-        [Ownership::Context, Ownership::Broadcast, Ownership::Repeated, Ownership::Owned]
-            .into_iter()
-            .find(|o| has(*o))
-            .unwrap_or(Ownership::Constant)
+        [
+            Ownership::Context,
+            Ownership::Broadcast,
+            Ownership::Repeated,
+            Ownership::Owned,
+        ]
+        .into_iter()
+        .find(|o| has(*o))
+        .unwrap_or(Ownership::Constant)
     };
     match e {
         Expr::Literal { .. } => Ownership::Constant,

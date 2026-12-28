@@ -61,7 +61,8 @@ fn output_rows(r: &Recipe, out: &Output) -> Source {
                 path: match owner {
                     Ownership::Context => "reduced_context",
                     other => other.name(),
-                }.into(),
+                }
+                .into(),
                 data_type: data_type.unwrap_or(Type::String),
                 nullable: true,
                 header: false,
