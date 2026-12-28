@@ -6,7 +6,7 @@ use super::super::super::{
     check_cancel, err,
     formats::Formats,
     leave_out::NotRecords,
-    schemas::missing_column,
+    schemas::{missing_column, unread_headers},
     xlsx::{column_label, xlsx_reader_error},
     xlsx_package::xlsx_preflight,
     xlsx_place::Place,
@@ -168,6 +168,14 @@ impl<'a> Sheet<'a> {
             quantization: serde_json::json!(settings.quantization.get(name)),
         });
         workbook.columns = of_fields.collect();
+        workbook.unread_columns = unread_headers(
+            Adapter::Xlsx,
+            source,
+            names.keys().map(String::as_str),
+            settings.leave_out.columns(),
+        )
+        .into_iter()
+        .collect();
         Ok(Self {
             cells,
             formulas,

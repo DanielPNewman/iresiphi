@@ -336,6 +336,14 @@ password; name its environment variable in `password_env`. See the
 
 Each source is read once per run. The manifest records the SHA-256 of the bytes that run actually read. If a file's size, modification time or change time differs between the start and end of its read, the run fails with `SOURCE_CHANGED`. There is no snapshot across files: two sources read moments apart may reflect different states of the world, and nothing detects a change to one file while another is being read. To reproduce a run, keep the exact input files; the fingerprints in its manifest identify them. Rate validity uses the invoice date only. It is not bitemporal and does not reconstruct historical pricing.
 
+Full bound validation reports `unread_columns` by source. The run manifest records
+the same information under each source it read from a file or in-memory document.
+The `count` covers distinct unused headers across the source's files, or distinct
+unused keys directly in JSON or NDJSON records. Set `diagnostic_values` to include
+`names`. A binding's row exclusion rules count as reads of the columns they use.
+When `truncated` is true, the count is a lower bound. Reporting retains up to
+1,024 distinct names of at most 256 UTF-8 bytes each.
+
 ## Unresolved comparisons
 
 Every invoice line stays in the primary output. Each to-one lookup (mapping, rate, enrichment) is decided only after all qualified candidates have been counted:
