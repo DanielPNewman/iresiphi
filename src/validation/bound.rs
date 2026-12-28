@@ -332,7 +332,7 @@ fn schema_check(
         Ok(n) => (
             CheckStatus::Passed,
             format!(
-                "{n} bound sources: CSV headers, XLSX sheets and header rows, JSON array and required header pointers; no records decoded, so record fields and values are checked only with data_checks full"
+                "{n} bound sources: CSV headers, XLSX sheets and header rows, JSON array and required header pointers, and the fields of a JSON document that is one record; the fields and values of other records are checked only with data_checks full"
             ),
         ),
         Err(_) if cancelled => (

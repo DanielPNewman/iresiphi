@@ -18,7 +18,7 @@ jobs:
   tests with `IRESIPHI_COLUMNS=split`, which splits even small files over several threads,
   `cargo test --locked --doc` for the examples in doc comments, the dependency-notice diff, the
   100,000-line workload with cancellation, and the customer/month workload. The toolchain
-  comes from `rust-toolchain.toml`.
+  comes from `rust-toolchain.toml`, which also names `rustfmt`.
 - **wheels.** cp312 and cp313 wheels built from the sdist and audited inside the
   pinned manylinux_2_28 image, then installed and tested offline on glibc 2.28.
 - **node.** The napi-rs addon built and tested, with `cargo fmt --manifest-path Cargo.toml -- --check` and the strict TypeScript check,
@@ -74,4 +74,19 @@ GRANT SELECT ON public.items TO iresiphi_reader;
 ```
 
 Use `psql` for the fixture commands and configure local authentication for
-the fixture role. Install PyArrow to also exercise Parquet and Arrow parity.
+the fixture role. Install PyArrow to also exercise Parquet and Arrow parity, and
+pandas or Polars beside it to exercise their frames. The test for a library that is
+not installed is reported as skipped.
+
+## Dependency audit
+
+Install with `cargo install cargo-audit --version 0.22.0 --locked`. Run
+`scripts/ci/local.sh audit` online. It checks every locked registry checksum and
+yank status against crates.io, refreshes RustSec once for both lockfiles and saves
+both reports in `advisories/`. Review the reasons and dates in
+`scripts/ci/advisories.toml`. Expiry warns locally and blocks release qualification.
+The other jobs can run separately without the audit.
+
+Qualification requires all four jobs for the commit named by the evidence
+directory, current advisory exceptions, both quickstart tests and installed
+notices on each wheel. Only experimental source tests may be skipped with a reason.

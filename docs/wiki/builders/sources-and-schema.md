@@ -36,7 +36,7 @@ iresiphi.build.field(
   - For **NDJSON**: the key on each line (e.g., `"id"`), or a JSON Pointer relative to the line (e.g., `"/customer/id"`).
   - For **JSON**: RFC 6901 JSON Pointer relative to each array element (e.g., `"/id"`, `"/billed"`), or relative to the document root when `header=True` (e.g., `"/supplier"`, `"/date"`).
 - **`data_type`** *(required)*: One of the six scalar type descriptors from [Types Reference](../types/README.md): [`string_type()`](../types/README.md#string_type), [`int64_type()`](../types/README.md#int64_type), [`boolean_type()`](../types/README.md#boolean_type), [`date_type()`](../types/README.md#date_type), [`timestamp_type()`](../types/README.md#timestamp_type), or [`decimal_type()`](../types/README.md#decimal_type).
-- **`nullable`** *(optional, default `False`)*: If `True`, null/missing values are allowed for this field. If `False`, a null value fails with `NULL_REQUIRED`.
+- **`nullable`** *(optional, default `False`)*: If `True`, individual values can be missing or null. In a nonempty JSON or NDJSON source, at least one record must supply the field (possibly as null) unless the binding lists it in `allow_absent_fields`. If `False`, a null value fails with `NULL_REQUIRED`.
 - **`header`** *(optional, default `False`)*: For nested JSON documents with `array=...` on [`source`](#source), `header=True` reads the field from the outer document header (repeating it onto every line record) instead of inside each array element.
 
 ### Returns

@@ -1675,14 +1675,14 @@ fn inspect(
 #[pyfunction]
 fn read_bundle(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
     let tables = py
-        .detach(move || crate::sink::read_bundle(&path))
+        .detach(move || crate::sink::ordered_tables(&path))
         .map_err(|e| iresiphi_error(py, &e.completed()))?;
     let result = PyDict::new(py);
-    for (name, rows) in &tables {
+    for (name, table) in &tables {
         let list = PyList::empty(py);
-        for row in rows {
+        for row in &table.rows {
             let dict = PyDict::new(py);
-            for (column, value) in row {
+            for (column, value) in table.columns.iter().zip(row) {
                 dict.set_item(column, value_to_py(py, value)?)?;
             }
             list.append(dict)?;

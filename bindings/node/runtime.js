@@ -46,9 +46,9 @@ class IresiphiError extends Error {
   }
 }
 IresiphiError.prototype.name = 'IresiphiError';
-function failure(code, message) {
+function failure(code, message, remediation = 'Supply an open handle and valid arguments.') {
   return new IresiphiError({code, phase: 'node', message, severity: 'error', subject: null,
-    context: null, affected_outputs: [], affected_count: null, count_status: 'unknown', samples: [], samples_truncated: false, values: null, check: 'node', remediation: 'Supply an open handle and valid arguments.', loosens: null});
+    context: null, affected_outputs: [], affected_count: null, count_status: 'unknown', samples: [], samples_truncated: false, values: null, check: 'node', remediation, loosens: null});
 }
 function document(value) {
   if (typeof value === 'string') return value;
@@ -107,7 +107,6 @@ function fromTagged(value) {
   }
 }
 /** A row with the value of each column as JavaScript has it. */
-function plainRow(row) { return Object.fromEntries(Object.entries(row).map(([column, value]) => [column, fromTagged(value)])); }
 class Run {
   #report;
   constructor(report) { this.#report = report; }
@@ -126,7 +125,9 @@ class Run {
   rowCount(name) { return BigInt(this.#table(name).length); }
   batch(name, offset = 0, rows = 8192) {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(rows) || rows < 1 || rows > 8192) throw failure('INVALID_ARGUMENT', 'Batch rows must be 1..8192; offset must be nonnegative');
-    return this.#table(name).slice(offset, offset + rows).map(plainRow);
+    const columns = this.schema(name);
+    return this.#table(name).slice(offset, offset + rows).map(row =>
+      Object.fromEntries(columns.map(({name}) => [name, fromTagged(row[name])])));
   }
   *batches(name, rows = 8192) { let offset = 0; while (true) { const batch = this.batch(name, offset, rows); if (!batch.length) return; yield batch; offset += batch.length; } }
   *rows(name) { for (const batch of this.batches(name)) yield* batch; }
@@ -188,6 +189,8 @@ function plan(recipe, bindings, policy) { return new Pipeline(recipe, bindings, 
 async function readBundle(directory) {
   if (typeof directory !== 'string') throw failure('INVALID_ARGUMENT', 'readBundle takes the path of a directory');
   const tables = unwrap(await native.readBundle(path.resolve(directory)));
-  return Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.map(plainRow)]));
+  return Object.fromEntries(Object.entries(tables).map(([name, {columns, rows}]) => [name,
+    rows.map(row => Object.fromEntries(columns.map((column, i) => [column, fromTagged(row[i])])))]));
 }
 module.exports = {Recipe, Run, Pipeline, load, plan, run, inspect, readBundle, IresiphiError};
+Object.defineProperty(module.exports, 'failure', {value: failure});

@@ -36,8 +36,8 @@ pub fn value_type(v: &Value) -> Result<Option<Type>> {
             if !iso_date_shape(value) {
                 return Err(error("INVALID_VALUE", "date must be YYYY-MM-DD"));
             }
-            chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                .map_err(|_| error("INVALID_VALUE", "invalid calendar date"))?;
+            crate::columns::Day::parse(value.as_bytes())
+                .ok_or_else(|| error("INVALID_VALUE", "invalid calendar date"))?;
             Some(Type::Date)
         }
         Value::Timestamp { value } => {

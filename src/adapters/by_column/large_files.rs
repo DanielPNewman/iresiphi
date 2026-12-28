@@ -20,6 +20,7 @@ use crate::adapters::{
     check_cancel, columnar,
     encodings::{encoding_of, to_utf8},
     formats::Formats,
+    json::mark_length,
     loading::SourceReader,
     micros, sqlite,
     xlsx_package::inspect_part,
@@ -253,8 +254,13 @@ impl<'a, 'r> Reading<'a, 'r> {
     /// The text of a file, whose first `len` bytes are its own, as its readers take it.
     fn in_utf8(&self, text: Bytes, len: usize) -> Checked<(Bytes, usize)> {
         let (_, binding) = self.group.sources[0];
-        if let Layout::Json(Some(unfit)) = &self.group.layout {
-            return Err(boxed(self.rules().refuse(&text[..len], unfit)));
+        if let Layout::Json(unfit) = &self.group.layout {
+            let mark = mark_length(&text[..len]);
+            let (text, len) = (text.slice(mark..), len - mark);
+            return match unfit {
+                Some(unfit) => Err(boxed(self.rules().refuse(&text[..len], unfit))),
+                None => Ok((text, len)),
+            };
         }
         if binding.adapter != Adapter::Csv {
             return Ok((text, len));
@@ -797,7 +803,11 @@ impl<'a, 'r> Reading<'a, 'r> {
         let (object, first, starts) = match walker.walk(&large, self.sizes) {
             Ok(Onward::Split(object, first, starts)) => (object, first, starts),
             Ok(Onward::Done) => {
-                let parts = std::mem::take(&mut walker.parts);
+                let mut parts = std::mem::take(&mut walker.parts);
+                if parts.is_empty() {
+                    // No array has a record, and a table still needs all of its columns.
+                    parts.push(walker.reader.parts());
+                }
                 let reached = std::mem::take(&mut walker.reached);
                 let failure = walker.reader.verdict(&large.text[..large.len], reached);
                 return self.document_done(crew, &large, parts, failure);

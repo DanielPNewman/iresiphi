@@ -7,7 +7,7 @@ the cp312 and cp313 manylinux_2_28 x86_64 wheels, and nothing else.
 
 ## 1. Freeze and qualify the candidate
 
-Choose the commit on `main`. Every later step uses the wheels built from that commit.
+After the release blockers are merged, freeze the full commit ID on `main` and hold it until the records merge. Every later step uses the wheels built from that commit.
 
 ```sh
 scripts/ci/local.sh --ref <sha>
@@ -37,6 +37,24 @@ The rehearsal publishes nothing. It writes its record to
 4. CPython 3.11 and 3.14, free-threaded 3.14, PyPy 3.12 and musl must each find no
    matching distribution.
 
+### Replay both workflows
+
+Use the reviewed private folder as `DATA`. Run from the repository root with
+`SHA` set to the frozen commit. Keep the folder and all detailed results private.
+
+```bash
+set -eu
+for version in 3.12 3.13; do
+  envdir=$(mktemp -d)
+  "python$version" -m venv "$envdir"
+  "$envdir/bin/python" -m pip install --no-index --no-deps --find-links="ci-artifacts/local/$SHA/dist" --only-binary=:all: iresiphi==0.1.0
+  "$envdir/bin/python" -I scripts/release/replay.py "$DATA"
+done
+```
+
+Record only the verdicts per case and wheel. No human pilot is required for
+the alpha. This replay does not measure ease of learning.
+
 ## 3. Go or no-go, and the release commit
 
 Wheels are built from the qualified commit, but readers follow the PyPI links to
@@ -44,16 +62,19 @@ Wheels are built from the qualified commit, but readers follow the PyPI links to
 records and the published install instructions, with no change to anything that goes
 into a wheel. On a branch from `main`:
 
-- Add the final qualification record and fill in `docs/release/<version>/go-no-go.md`.
+- Replace the qualification, rehearsal and decision records, add the replay verdicts, update the release index, label older studies as history and fill in `docs/release/<version>/go-no-go.md`.
   Each gate links its evidence and names the wheel hashes it covers.
-- In `docs/release/<version>/notes.md`, set the status to published on the planned date.
+- In `docs/release/<version>/notes.md`, state the candidate status until publication is verified.
 - Change the install instructions in `README.md` and `docs/quickstart.md` from the
   local wheel to `pip install iresiphi==<version>`.
 
-Check that only files outside the wheel changed since the qualified commit:
+Each record must name the frozen commit and both wheel hashes. Stop on any
+missing, failed or inconsistent evidence or open blocker. Review the diff.
+Allow only release records and install lines in the root README and quickstart.
+Any change to wheel inputs, including the Python README, restarts qualification.
 
 ```sh
-git diff --stat <sha> HEAD -- src python pyproject.toml Cargo.toml Cargo.lock rust-toolchain.toml LICENSE THIRD_PARTY_NOTICES.md  # must print nothing
+git diff <sha> HEAD
 ```
 
 Merge this release commit to `main`. Every gate must pass before you upload. If one
@@ -75,28 +96,32 @@ first. Then install from TestPyPI into a fresh supported container and run that
 version's monthly files script:
 
 ```sh
-cd ci-artifacts/local/<sha>/release-rehearsal
-.tools/bin/twine upload --repository testpypi upload/*.whl
-docker run --rm -v "$PWD/source/examples:/examples:ro" \
-  quay.io/pypa/manylinux_2_28_x86_64@sha256:9555ba6c479fa69a2aa80ad1dc57154a60d562b19df159361d9379a02beb1e36 bash -c '
-  /opt/python/cp312-cp312/bin/python -m venv /tmp/v &&
-  /tmp/v/bin/pip install --no-cache-dir --index-url https://test.pypi.org/simple/ iresiphi==<version> &&
-  cd /tmp && /tmp/v/bin/python /examples/quickstart/quickstart.py work | tail -n 1'
+set -eu
+release="ci-artifacts/local/$SHA/release-rehearsal"
+verify_index() {
+  python3 scripts/release/check_index.py "$1" "ci-artifacts/local/$SHA/SHA256SUMS"
+  for abi in cp312-cp312 cp313-cp313; do
+    docker run --rm -v "$PWD/examples:/examples:ro" \
+      quay.io/pypa/manylinux_2_28_x86_64@sha256:9555ba6c479fa69a2aa80ad1dc57154a60d562b19df159361d9379a02beb1e36 \
+      bash -ec '
+      "/opt/python/$1/bin/python" -m venv /tmp/v
+      /tmp/v/bin/pip install --no-cache-dir --index-url "https://$2/simple/" iresiphi==0.1.0
+      cd /tmp
+      /tmp/v/bin/python /examples/quickstart/quickstart.py work' bash "$abi" "$1"
+  done
+}
+"$release/.tools/bin/twine" upload --repository testpypi "$release"/upload/*.whl
+verify_index test.pypi.org
+"$release/.tools/bin/twine" upload "$release"/upload/*.whl
+verify_index pypi.org
 ```
 
-If that works, upload the same files to PyPI with `.tools/bin/twine upload upload/*.whl`.
+Resume a partial upload with only the missing verified file. Never move the tag.
 A project-scoped token can't be created until the project exists. Make the first
 upload with an account-wide API token, then straight away create a token scoped to
 `iresiphi` for later releases and revoke the account-wide one. Never upload a rebuilt
 file: PyPI refuses to reuse a file name, and a rebuilt wheel would not be the one that
 was qualified.
-
-After the upload, check that the hashes PyPI reports match the record:
-
-```sh
-curl -s https://pypi.org/pypi/iresiphi/<version>/json | python3 -c \
-  'import json,sys; [print(f["digests"]["sha256"], f["filename"]) for f in json.load(sys.stdin)["urls"]]'
-```
 
 ## Yanking a bad release
 

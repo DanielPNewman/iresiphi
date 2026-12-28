@@ -3,7 +3,7 @@
 # commit and keeps the evidence under ci-artifacts/local/<sha>/. See docs/ci.md.
 #
 # Usage: scripts/ci/local.sh [--ref REF] [JOB...]
-#   JOB      rust | wheels | node (default: all three, in that order)
+#   JOB      rust | wheels | node | audit (default: all four, in that order)
 #   --ref    commit or branch to test (default: HEAD)
 #
 # Needs: x86_64 Linux, rustup (the repo pins the toolchain), python3, curl,
@@ -15,12 +15,12 @@ jobs=()
 while (($#)); do
   case "$1" in
     --ref) ref="$2"; shift ;;
-    rust | wheels | node) jobs+=("$1") ;;
+    rust | wheels | node | audit) jobs+=("$1") ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
-((${#jobs[@]})) || jobs=(rust wheels node)
+((${#jobs[@]})) || jobs=(rust wheels node audit)
 
 if [[ "$(uname -m)" != x86_64 ]]; then
   echo "local CI requires x86_64; this machine is $(uname -m)" >&2
@@ -58,6 +58,12 @@ git -C "$repo" worktree add --quiet --detach "$worktree" "$sha"
 trap cleanup EXIT
 cd "$worktree"
 
+job_audit() {
+  python3 scripts/ci/test_advisories.py
+  python3 scripts/ci/test_release.py
+  python3 scripts/ci/advisories.py
+}
+
 job_rust() {
   cargo fmt --all -- --check
   cargo test --locked --all-targets
@@ -65,8 +71,7 @@ job_rust() {
   IRESIPHI_COLUMNS=split cargo test --locked --all-targets
   # --all-targets leaves out the examples in doc comments.
   cargo test --locked --doc
-  python3 scripts/third_party_notices.py --output "$cache/THIRD_PARTY_NOTICES.md"
-  diff -u THIRD_PARTY_NOTICES.md "$cache/THIRD_PARTY_NOTICES.md"
+  python3 scripts/third_party_notices.py --check
   bash scripts/ci/workload.sh
   bash scripts/ci/customer-month-workload.sh
 }
@@ -79,6 +84,7 @@ job_wheels() {
   for abi in cp312-cp312 cp313-cp313; do
     docker run --rm --network none \
       -v "$worktree/ci-artifacts/dist:/dist:ro" \
+      -v "$worktree/THIRD_PARTY_NOTICES.md:/expected-notices:ro" \
       -v "$worktree/tests:/tests:ro" -v "$worktree/scripts:/scripts:ro" \
       -v "$worktree/examples:/examples:ro" -v "$worktree/docs:/docs:ro" \
       -v "$worktree/README.md:/README.md:ro" -v "$worktree/python/README.md:/python/README.md:ro" \

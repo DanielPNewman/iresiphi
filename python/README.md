@@ -8,11 +8,11 @@ keep intermediate datasets.
 
 Save a recipe as a readable `.iresiphi` document you can review in a diff. Next
 month, bind the same recipe to that month's files. If the files still fit the
-recipe, it runs with the same recipe hash. If they don't, the error names the field
-and the change that would repair it. Each run records evidence, so you can trace a
+recipe, it runs with the same recipe hash. If a column, or a required field of a
+record, is missing, the error names it. Each run records evidence, so you can trace a
 result, or a record that didn't resolve, back to its inputs.
 
-0.1.0 is a developer preview.
+0.1.0 is an alpha developer preview.
 
 ## Install
 
@@ -83,15 +83,17 @@ with rsp.run(saved, {
 ```
 
 [One recipe, every month's files](https://github.com/andrew3stedall/iresiphi/blob/v0.1.0/docs/monthly-files.md)
-takes this further. It saves a recipe, runs it on four monthly deliveries,
+takes this further. It saves a recipe, runs it on two monthly deliveries,
 recovers from bad input, and reviews a change as a Git diff.
 
 ## What 0.1.0 supports
 
 - Sources: JSON (files with nested arrays and header fields, or bytes and parsed
   values held in memory), NDJSON, CSV, XLSX (by sheet name, position, named range, or
-  table), and one table of a SQLite file. Parquet, Arrow IPC, dataframes (`arrow_table`),
-  cloud object storage, PostgreSQL, and Snowflake are experimental.
+  table), and one table of a SQLite file. Parquet, Arrow IPC and dataframes (`arrow_table`)
+  are experimental. The wheels include experimental PostgreSQL and cloud storage
+  adapters. Release checks did not test them against live services. The PyPI wheels
+  have no Snowflake connector.
 - Outputs: one row per source record, detail rows, explicit populations, summaries,
   summaries of outputs, allocations, graduated pricing, window outputs, and stacks
   of outputs from differently shaped sources. Bundles write CSV (default), Parquet,

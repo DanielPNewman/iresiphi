@@ -797,8 +797,7 @@ impl<'a> JsonReader<'a> {
                     };
                     self.object(text, object, at + 1)
                 }
-                // Nothing is inside a value that is missing.
-                b'n' => Ok(word(text, at)?.end),
+                // A null here still supplies the fields inside it.
                 _ => self.unusual(text, edge, uses, at),
             },
             Use::Several(uses) => self.unusual(text, edge, uses, at),
@@ -893,6 +892,7 @@ impl<'a> JsonReader<'a> {
         (source, column): (usize, usize),
         at: usize,
     ) -> Walked<usize> {
+        self.takes[column].filling.supplied = true;
         let (added, end) = match text[at] {
             b'"' => {
                 let (end, escaped) = self.string(text, at + 1)?;
@@ -951,6 +951,7 @@ impl<'a> JsonReader<'a> {
     /// Add a value found before to a column of a source.
     fn give(&mut self, text: &[u8], source: usize, column: usize, found: Found) {
         let take = &mut self.takes[column];
+        take.filling.supplied |= found.kind != Kind::Absent;
         let written = &text[found.start..found.end];
         let added = match found.kind {
             Kind::Text => take.text(written, Form::Text),
